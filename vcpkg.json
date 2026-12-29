@@ -1,0 +1,13 @@
+{
+  "name": "fett",
+  "version": "0.1.0",
+  "dependencies": [
+    {
+      "name": "imgui",
+      "features": [ { "name": "glfw-binding", "platform": "!android" }, "opengl3-binding" ]
+    },
+    { "name": "glfw3", "platform": "!android" },
+    { "name": "curl", "default-features": false, "features": [ "openssl" ], "platform": "android" },
+    "nlohmann-json"
+  ]
+}
