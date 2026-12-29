@@ -1,0 +1,3 @@
+[submodule "thirdparty/pocketbase"]
+	path = thirdparty/pocketbase
+	url = https://ganigeorgiev.com/git/pocketbase/pocketbase
