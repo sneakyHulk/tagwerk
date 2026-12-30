@@ -1,14 +1,23 @@
 /// <reference path="../pb_data/types.d.ts" />
 // The API for the app. Each handler runs in isolation, shared code is in tagwerk.js.
 
-// From outside, that is through the proxy, only what the app needs is available. The dashboard (/_/) works only directly
-// on the server or over SSH.
-routerUse((e) => {
-    const path = e.request.url.path
-    const proxied = e.request.header.get("X-Forwarded-For") || e.request.header.get("Forwarded") || e.request.header.get("Cf-Connecting-Ip")
-    if (proxied && !path.startsWith("/api/tagwerk/") && !path.startsWith("/api/collections/users/"))
-        throw new NotFoundError()
-    return e.next()
+// Creates the admin from .env if there is none with this email yet. An existing one is left alone, so a password changed
+// in the dashboard stays. A mistake here must not stop the sync, so it is only logged.
+onBootstrap((e) => {
+    e.next()
+    const email = $os.getenv("TAGWERK_ADMIN_EMAIL").trim()
+    const password = $os.getenv("TAGWERK_ADMIN_PASSWORD")
+    if (!email || !password) return
+    try {
+        if (e.app.countRecords("_superusers", $dbx.hashExp({ email }))) return
+        const admin = new Record(e.app.findCollectionByNameOrId("_superusers"))
+        admin.setEmail(email)
+        admin.setPassword(password)
+        e.app.save(admin)
+        console.log("Admin created: " + email)
+    } catch (err) {
+        console.error("Admin not created, check TAGWERK_ADMIN_EMAIL and TAGWERK_ADMIN_PASSWORD: " + err)
+    }
 })
 
 routerAdd("GET", "/api/tagwerk/info", (e) => e.json(200, { app: "tagwerk", api: 1, code: !!$os.getenv("TAGWERK_INVITE_CODE") }))

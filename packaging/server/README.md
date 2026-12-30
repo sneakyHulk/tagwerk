@@ -10,7 +10,7 @@ PocketBase from `thirdparty/pocketbase`, plus two folders of our own that it rea
 On the server, clone once with the submodule (`git clone --recurse-submodules …`), then:
 
     cd ~/tagwerk/packaging/server
-    cp .env.example .env                        # and set your own invite code in it
+    cp .env.example .env                        # and fill it in
     mkdir data && sudo chown 10001:10001 data   # first time only
     docker compose up -d --build
 
@@ -24,16 +24,19 @@ Caddy runs on the server in the Docker network `caddynet`, where this container 
         reverse_proxy tagwerk:8090
     }
 
-Through a proxy the server only answers what the app needs. The dashboard cannot be reached from outside.
-
 ## Dashboard
 
-Create an admin once, with your own password:
+Set `TAGWERK_ADMIN_EMAIL` and `TAGWERK_ADMIN_PASSWORD` in `.env`. The server creates this admin at startup if there is none with
+that email yet. Once it exists you can remove the password from `.env`. To reset a forgotten admin password:
 
     docker compose exec tagwerk /pb/pocketbase superuser upsert ich@heyn.dev 'A-LONG-PASSWORD'
 
-On the Mac run `ssh -L 8090:127.0.0.1:8090 ich@tagwerk.heyn.dev`, then open http://localhost:8090/_/. There you can view the tables,
-delete accounts and reset forgotten passwords. Entries and history are read-only there.
+Then open https://tagwerk.heyn.dev/_/ and sign in. There you can view the tables, delete accounts and reset forgotten passwords.
+Entries and history are read-only there.
+
+The dashboard is open to the internet and the admin can read everything, so use a long password that you use nowhere else.
+Each address gets 10 sign-in attempts in 10 minutes. To allow only certain addresses, enter them in the dashboard's settings
+as superuser IPs.
 
 Lost your phone? Change the password, then every device has to sign in again.
 
