@@ -1,0 +1,35 @@
+# PocketBase for syncing. On the server, in this folder:  docker compose up -d --build
+name: tagwerk
+services:
+  tagwerk:
+    container_name: tagwerk
+    image: ${TAGWERK_IMAGE:-tagwerk-server}
+    build:
+      context: .
+      additional_contexts:
+        pocketbase: ../../thirdparty/pocketbase
+    restart: unless-stopped
+    environment:
+      TAGWERK_INVITE_CODE: ${TAGWERK_INVITE_CODE?please set it in .env, see .env.example}
+    volumes:
+      # The folder must already exist and belong to the user in the container:  mkdir data && sudo chown 10001:10001 data
+      - type: bind
+        source: ./data
+        target: /pb/pb_data
+        bind:
+          create_host_path: false # otherwise Docker creates it as root and PocketBase cannot write to it
+    # Caddy reaches the server in caddynet as tagwerk:8090. This port is only for the dashboard, on the server itself.
+    ports:
+      - "127.0.0.1:8090:8090"
+    networks:
+      - caddynet
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  caddynet:
+    external: true

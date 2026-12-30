@@ -1132,8 +1132,8 @@ int main()
                 return {200, R"({"app":"tagwerk"})"};
             const json sent = json::parse(r.body, nullptr, false);
             const auto signedIn = [&] { return HttpAnswer{200, json{{"token", token}, {"record", {{"id", "k1"}}}}.dump()}; };
-            if (r.url == base + "konto")
-                return sent.at("code") != "code" ? HttpAnswer{403} : (password = sent.at("passwort"), HttpAnswer{200});
+            if (r.url == base + "account")
+                return sent.at("code") != "code" ? HttpAnswer{403} : (password = sent.at("password"), HttpAnswer{200});
             if (r.url == users + "auth-with-password")
                 return sent.at("identity") == "ich@c.de" && sent.at("password") == password ? signedIn() : HttpAnswer{400};
             const auto head = [&](const std::string& name)
@@ -1158,63 +1158,63 @@ int main()
             if (!r.url.starts_with(base))
                 return {403};
             const std::string path = r.url.substr(base.size());
-            if (path.starts_with("aenderungen?seit="))
+            if (path.starts_with("changes?since="))
             {
-                const int since = std::stoi(path.substr(17));
+                const int since = std::stoi(path.substr(14));
                 std::map<int, std::string> order;
                 for (const auto& [id, d] : server)
                     if (d.seq > since || since > last)
                         order[d.seq] = id;
-                json out{{"bis", last}, {"weiter", false}, {"alles", since > last}, {"eintraege", json::array()}};
+                json out{{"last", last}, {"more", false}, {"all", since > last}, {"entries", json::array()}};
                 for (const auto& [seq, id] : order)
                 {
-                    if (out["eintraege"].size() == 3) // kleine Seiten, damit auch das Blättern geprüft wird
+                    if (out["entries"].size() == 3) // kleine Seiten, damit auch das Blättern geprüft wird
                     {
-                        out["weiter"] = true;
+                        out["more"] = true;
                         break;
                     }
                     const Doc& d = server[id];
                     json entry = d.deleted ? json::object() : d.content;
                     entry["id"] = id;
-                    entry["stand"] = revOf(d);
-                    entry["geloescht"] = d.deleted;
-                    out["eintraege"].push_back(entry);
-                    out["bis"] = seq;
+                    entry["state"] = revOf(d);
+                    entry["deleted"] = d.deleted;
+                    out["entries"].push_back(entry);
+                    out["last"] = seq;
                     ++loaded;
                 }
                 return {200, out.dump()};
             }
-            if (path == "aenderungen" && r.method == "POST")
+            if (path == "changes" && r.method == "POST")
             {
                 if (beforePut)
                     std::exchange(beforePut, nullptr)();
                 ++puts;
-                for (const json& x : sent.at("eintraege"))
-                    if (const std::string id = x.at("id"); (on(id) ? revOf(server[id]) : "") != x.at("stand").get<std::string>())
+                for (const json& x : sent.at("entries"))
+                    if (const std::string id = x.at("id"); (on(id) ? revOf(server[id]) : "") != x.at("state").get<std::string>())
                         return {409};
                 json states = json::array();
-                for (json x : sent.at("eintraege"))
+                for (json x : sent.at("entries"))
                 {
                     const std::string id = x.at("id");
-                    const bool gone = x.value("geloescht", false);
+                    const bool gone = x.value("deleted", false);
                     x.erase("id");
-                    x.erase("stand");
+                    x.erase("state");
                     gone ? drop(id) : place(id, x);
                     states.push_back(revOf(server[id]));
                 }
-                return {200, json{{"staende", states}}.dump()};
+                return {200, json{{"states", states}}.dump()};
             }
-            if (!path.starts_with("bilder/"))
+            if (!path.starts_with("images/"))
                 return {404};
-            const std::string id = "bild:" + path.substr(7, path.find('?') - 7);
+            const std::string id = "image:" + path.substr(7, path.find('?') - 7);
             if (r.method == "GET")
                 return on(id) ? HttpAnswer{200, server[id].image} : HttpAnswer{404};
-            if ((on(id) ? revOf(server[id]) : "") != head("X-Stand"))
+            if ((on(id) ? revOf(server[id]) : "") != head("X-State"))
                 return {409};
             ++puts;
             place(id, json::object());
             server[id].image = r.body;
-            return {200, json{{"stand", revOf(server[id])}}.dump()};
+            return {200, json{{"state", revOf(server[id])}}.dump()};
         };
         const std::string one = path + "-geraet1", two = path + "-geraet2";
         std::filesystem::remove_all(one);
@@ -1248,7 +1248,7 @@ int main()
         a.addFood(skyr);
         a.edit(monday).entries.push_back({600, "Skyr", {60, 11}});
         a.setExercise("Plank", {"Plank", 5, "20 Sek."});
-        CHECK(sync(a) && on("v2:essen") && count("v2:essen:") == 1 && on("bild:skyr.jpg"));
+        CHECK(sync(a) && on("v2:essen") && count("v2:essen:") == 1 && on("image:skyr.jpg"));
         // Ein neues Gerät mit den Startübungen übernimmt den Server, statt ihn zu überschreiben
         CHECK(sync(b) && b.day(monday).entries.size() == 1 && b.ownFoods().size() == 1 && b.loadImage("skyr.jpg").size() == 3);
         CHECK(std::any_of(b.training().begin(), b.training().end(), [](const Exercise& e) { return e.name == "Plank" && e.sets == 5; }));
@@ -1273,9 +1273,9 @@ int main()
         a.edit(monday).entries.push_back({900, "Apfel", {50, 0}});
         beforePut = [&]
         {
-            place("v2:essen:tee", {{"position", 99}, {"daten", {{"zeitstempel", stampOf(monday, 1000)}, {"name", "Tee"}, {"kcal", 1}, {"eiweiss_g", 0}}}});
+            place("v2:essen:tee", {{"position", 99}, {"data", {{"zeitstempel", stampOf(monday, 1000)}, {"name", "Tee"}, {"kcal", 1}, {"eiweiss_g", 0}}}});
             json changed = server[egg].content;
-            changed["daten"]["kcal"] = 90;
+            changed["data"]["kcal"] = 90;
             place(egg, changed);
         };
         CHECK(sync(a) && a.day(monday).entries.size() == 4 && a.day(monday).entries.back().name == "Tee");
@@ -1294,10 +1294,10 @@ int main()
         CHECK(sync(b) && sync(a) && a.loadImage(a.ownFoods()[0].image).size() == 4);
 
         // Kaputtes auf dem Server verändert hier nichts und wird nicht überschrieben
-        place("v2:essen:kaputt", {{"position", 100}, {"daten", {{"zeitstempel", 1}}}});
+        place("v2:essen:kaputt", {{"position", 100}, {"data", {{"zeitstempel", 1}}}});
         CHECK(!mergeFile("x", std::nullopt, "[]", "kaputt"));
         std::printf("  (ein Fehler ist hier gewollt)\n");
-        CHECK(!sync(a) && a.day(monday).entries.size() == 4 && server["v2:essen:kaputt"].content["daten"].size() == 1);
+        CHECK(!sync(a) && a.day(monday).entries.size() == 4 && server["v2:essen:kaputt"].content["data"].size() == 1);
         for (auto& [id, d] : server) // fehlt dort ganz: kommt von hier wieder hoch
             if (id.starts_with("v2:essen"))
                 drop(id);
@@ -1423,7 +1423,7 @@ int main()
         const std::string onServer = "[" + food1("Butter", 700, "") + "," + food1("Milch", 47, "") + "," + food1("Quark", 60, "") + "]";
         place("v1:lebensmittel", json::object());
         for (int i = 0; const json& f : json::parse(onServer))
-            place("v1:lebensmittel:" + f.at("name").get<std::string>(), {{"position", ++i}, {"daten", f}});
+            place("v1:lebensmittel:" + f.at("name").get<std::string>(), {{"position", ++i}, {"data", f}});
         std::map<std::string, std::string> original;
         for (const auto& [id, d] : server)
             original[id] = d.content.dump() + revOf(d);

@@ -1,7 +1,9 @@
 /build/
 /cmake-build-*/
 /vcpkg_installed/
-# persönliche Daten
+# personal data
 /data/
-# Passwörter des Servers
+# server secrets
 /packaging/server/.env
+# server database
+/packaging/server/data/

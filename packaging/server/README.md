@@ -1,51 +1,49 @@
-# Server für den Abgleich
+# Sync server
 
-PocketBase aus `thirdparty/pocketbase`, dazu zwei eigene Ordner, die es beim Start einliest:
+PocketBase from `thirdparty/pocketbase`, plus two folders of our own that it reads at startup:
 
-- `pb_migrations`: die Tabellen. `eintraege` ist der heutige Stand, `verlauf` die Historie, in der nur angehängt wird.
-- `pb_hooks`: Registrierung mit Einladungscode, Abgleich, Bilder
+- `pb_migrations`: the tables. `entries` holds the current state, `history` is the append-only log of every change.
+- `pb_hooks`: sign-up with an invite code, sync, images
 
-## Starten
+## Start
 
-Auf dem Mac im Projektordner, kopiert nur die beiden Ordner für den Server (auch nach Änderungen):
-
-    rsync -avR --exclude .claude --exclude .env packaging/server thirdparty/pocketbase ich@tagwerk.heyn.dev:tagwerk/
-
-Auf dem Server:
+On the server, clone once with the submodule (`git clone --recurse-submodules …`), then:
 
     cd ~/tagwerk/packaging/server
-    cp .env.beispiel .env        # und darin einen eigenen Einladungscode eintragen
+    cp .env.example .env                        # and set your own invite code in it
+    mkdir data && sudo chown 10001:10001 data   # first time only
     docker compose up -d --build
 
-Mit dem Code legt man sich in der App unter Einstellungen ein Konto an. Danach genügen E-Mail und Passwort.
+Anyone with the code can create an account in the app's settings. After that, email and password are enough.
 
-## Aus dem Internet erreichbar machen
+## Make it reachable from the internet
 
-Port 8090 ist absichtlich nur auf dem Server selbst offen. Davor gehört ein Proxy mit HTTPS. Mit Caddy im Caddyfile:
+Caddy runs on the server in the Docker network `caddynet`, where this container is called `tagwerk`. In the Caddyfile:
 
     tagwerk.heyn.dev {
-        reverse_proxy 127.0.0.1:8090
+        reverse_proxy tagwerk:8090
     }
 
-Die Subdomain muss im DNS auf den Server zeigen. Läuft Caddy selbst in einem Container ohne `network_mode: host`,
-erreicht er 127.0.0.1 des Servers nicht. Dann beide in ein gemeinsames Docker-Netz hängen und
-`reverse_proxy tagwerk-server-1:8090` eintragen.
+Through a proxy the server only answers what the app needs. The dashboard cannot be reached from outside.
 
-Über einen Proxy antwortet der Server nur auf das, was die App braucht. Die Verwaltung ist von außen nicht erreichbar.
+## Dashboard
 
-## Verwaltung
+Create an admin once, with your own password:
 
-Einmal einen Verwalter anlegen, mit eigenem Passwort:
+    docker compose exec tagwerk /pb/pocketbase superuser upsert ich@heyn.dev 'A-LONG-PASSWORD'
 
-    docker compose exec server /pb/pocketbase superuser upsert ich@heyn.dev 'EIN-LANGES-PASSWORT'
+On the Mac run `ssh -L 8090:127.0.0.1:8090 ich@tagwerk.heyn.dev`, then open http://localhost:8090/_/. There you can view the tables,
+delete accounts and reset forgotten passwords. Entries and history are read-only there.
 
-Vom Mac aus `ssh -L 8090:127.0.0.1:8090 ich@tagwerk.heyn.dev` starten, dann http://localhost:8090/_/ öffnen. Dort kannst du Tabellen ansehen,
-Konten löschen und vergessene Passwörter neu setzen. Einträge und Historie sind dort nur zum Lesen da.
+Lost your phone? Change the password, then every device has to sign in again.
 
-Handy verloren: Passwort ändern, danach müssen sich alle Geräte neu anmelden.
+## Update and back up
 
-## Aktualisieren und sichern
+- Update on the server:
 
-- Neue Version: das Submodul aktualisieren und `docker compose up -d --build`. Vor Version 1.0 vorher das CHANGELOG lesen.
-- Die Daten liegen im Docker-Volume `tagwerk_daten`. Sicherungen lassen sich in der Verwaltung unter Settings > Backups
-  einrichten, sie gehören zusätzlich an einen anderen Ort.
+      cd ~/tagwerk && git pull && git submodule update --init
+      cd packaging/server && docker compose up -d --build
+
+- For a new PocketBase version, update the submodule first. Before version 1.0, read its CHANGELOG beforehand.
+- The data is in `packaging/server/data`. Run `docker compose stop` before copying it, so the database is complete.
+  Backups can be set up in the dashboard under Settings > Backups. Keep a copy somewhere else as well.

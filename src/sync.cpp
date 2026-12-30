@@ -870,7 +870,7 @@ namespace tagwerk
         else if (!m_login.valid() && m_hooks.http)
             login([=, http = m_hooks.http](const std::atomic<bool>& cancel) -> std::string
             {
-                const HttpAnswer a = sendJson(http, "POST", server + "/api/tagwerk/konto", {{"email", user}, {"passwort", password}, {"code", trimmed(code)}}, cancel);
+                const HttpAnswer a = sendJson(http, "POST", server + "/api/tagwerk/account", {{"email", user}, {"password", password}, {"code", trimmed(code)}}, cancel);
                 return a.status == 200   ? ""
                        : a.status == 403 ? "Der Einladungscode stimmt nicht."
                        : a.status == 400 ? "Mit dieser E-Mail geht es nicht. Vielleicht gibt es das Konto schon, dann bitte anmelden."
