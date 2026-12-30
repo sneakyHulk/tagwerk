@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace fett::android
+namespace tagwerk::android
 {
     namespace
     {

@@ -6,7 +6,7 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace fett
+namespace tagwerk
 {
     namespace
     {

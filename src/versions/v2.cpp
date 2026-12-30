@@ -7,7 +7,7 @@
 #include <utility>
 
 // Version 2: Lebensmittel, Mahlzeiten, Übungen, Sessions und Sportarten bekommen eine UUID, und Verweise darauf auch.
-namespace fett::versions
+namespace tagwerk::versions
 {
     namespace
     {

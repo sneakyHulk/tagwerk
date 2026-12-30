@@ -11,7 +11,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {

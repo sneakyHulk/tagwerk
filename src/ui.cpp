@@ -16,7 +16,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace fett
+namespace tagwerk
 {
     namespace
     {
@@ -392,7 +392,7 @@ namespace fett
         const ImGuiViewport* vp = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(vp->WorkPos);
         ImGui::SetNextWindowSize(vp->WorkSize);
-        ImGui::Begin("Fett", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+        ImGui::Begin("Tagwerk", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                           ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus);
         if (!m_message.empty() || m_saveFailed)
         {
@@ -5419,11 +5419,12 @@ namespace fett
         if (!m_cloud)
             return;
         CloudSync& c = *m_cloud;
-        heading("Nextcloud");
+        heading("Abgleich mit deinem Server");
+        const auto secret = [](const char* label, auto& buffer) { flow::InputText(label, buffer.data(), buffer.size(), ImGuiInputTextFlags_Password); };
         if (c.loggingIn())
         {
-            flow::TextUnformatted("Bitte im Browser anmelden und den Zugriff erlauben.");
-            if (flow::Button("Abbrechen##nextcloud"))
+            flow::TextUnformatted("Verbinde …");
+            if (flow::Button("Abbrechen##abgleich"))
                 c.cancelLogin();
         }
         else if (c.connected())
@@ -5442,7 +5443,7 @@ namespace fett
                 ImGui::OpenPopup("trennen");
             if (ImGui::BeginPopup("trennen"))
             {
-                flow::TextUnformatted("Die Daten bleiben hier und in Nextcloud, werden aber nicht mehr abgeglichen.");
+                flow::TextUnformatted("Die Daten bleiben hier und auf dem Server, werden aber nicht mehr abgeglichen.");
                 if (flow::Button("Ja, trennen"))
                 {
                     c.disconnect();
@@ -5450,22 +5451,63 @@ namespace fett
                 }
                 ImGui::EndPopup();
             }
-            hint(c.account().ownApp ? "Läuft nach jeder Änderung und jede Minute von allein. Diese App kommt nur an den Bereich von Fett, nicht an deine Dateien."
-                                    : "Läuft nach jeder Änderung und jede Minute von allein. In Nextcloud liegt alles im Ordner „Fett“. Auf dem Server fehlt die Fett-App, "
-                                      "deshalb gilt der Zugang für alle deine Dateien.");
+            ImGui::SameLine();
+            if (flow::Button("Passwort ändern"))
+                ImGui::OpenPopup("passwort");
+            if (ImGui::BeginPopup("passwort"))
+            {
+                ImGui::SetNextItemWidth(220);
+                secret("Altes Passwort", m_cloudPassword);
+                ImGui::SetNextItemWidth(220);
+                secret("Neues Passwort", m_cloudFresh);
+                hint("Danach müssen sich alle anderen Geräte neu anmelden.");
+                ImGui::BeginDisabled(!m_cloudPassword[0] || !m_cloudFresh[0]);
+                if (primary("Ändern"))
+                {
+                    c.changePassword(m_cloudPassword.data(), m_cloudFresh.data());
+                    m_cloudPassword.fill(0);
+                    m_cloudFresh.fill(0);
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::EndDisabled();
+                ImGui::EndPopup();
+            }
+            if (!c.error().empty())
+                hint(c.error());
+            hint("Läuft nach jeder Änderung und jede Minute von allein. Ist gerade kein Netz da, wird es später nachgeholt.");
         }
         else
         {
+            if (flow::RadioButton("Anmelden", !m_cloudCreate))
+                m_cloudCreate = false;
+            ImGui::SameLine();
+            if (flow::RadioButton("Neues Konto", m_cloudCreate))
+                m_cloudCreate = true;
             ImGui::SetNextItemWidth(320);
             inputString("Adresse", m_cloudAddress);
-            ImGui::SameLine();
-            ImGui::BeginDisabled(m_cloudAddress.empty());
-            if (primary("Verbinden"))
-                c.connect(m_cloudAddress);
+            ImGui::SetNextItemWidth(320);
+            inputString("E-Mail", m_cloudName);
+            ImGui::SetNextItemWidth(320);
+            secret("Passwort", m_cloudPassword);
+            if (m_cloudCreate)
+            {
+                ImGui::SetNextItemWidth(320);
+                inputString("Einladungscode", m_cloudCode);
+            }
+            ImGui::BeginDisabled(m_cloudAddress.empty() || m_cloudName.empty() || !m_cloudPassword[0]);
+            if (primary(m_cloudCreate ? "Konto anlegen" : "Anmelden##los"))
+            {
+                if (m_cloudCreate)
+                    c.create(m_cloudAddress, m_cloudName, m_cloudPassword.data(), m_cloudCode);
+                else
+                    c.connect(m_cloudAddress, m_cloudName, m_cloudPassword.data());
+                m_cloudPassword.fill(0);
+            }
             ImGui::EndDisabled();
             if (!c.error().empty())
                 hint(c.error());
-            hint("Zum Beispiel cloud.example.de. Danach öffnet sich dein Browser, dort meldest du dich an. Dein Passwort sieht die App nicht.");
+            hint(m_cloudCreate ? "Mindestens 10 Zeichen für das Passwort. Den Einladungscode bekommst du von dem, der den Server betreibt."
+                               : "Auf jedem Gerät mit demselben Konto anmelden, dann haben alle dieselben Daten.");
         }
         ImGui::Spacing();
     }
@@ -5501,7 +5543,7 @@ namespace fett
         ImGui::Spacing();
         cloudSettings();
         heading("Daten");
-        hint((m_cloud && m_cloud->connected() ? "Liegt auf diesem Gerät und in deiner Nextcloud:\n" : "Alles bleibt auf diesem Gerät:\n") + m_store.path());
+        hint((m_cloud && m_cloud->connected() ? "Liegt auf diesem Gerät und auf deinem Server:\n" : "Alles bleibt auf diesem Gerät:\n") + m_store.path());
         hint("Mahlzeiten rechnen nur mit deinen Lebensmitteln.");
         hint("Produktdaten und Produktbilder: Open Food Facts, openfoodfacts.org (Daten ODbL, Bilder CC BY-SA).");
         hint("Schweizer Nährwertdatenbank: Bundesamt für Lebensmittelsicherheit und Veterinärwesen BLV, naehrwertdaten.ch.");

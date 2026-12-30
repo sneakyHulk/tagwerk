@@ -11,12 +11,12 @@
 
 using json = nlohmann::ordered_json;
 
-namespace fett
+namespace tagwerk
 {
-#define FETT_SWISS "https://api.webapp.prod.blv.foodcase-services.com/BLV_WebApp_WS/webresources/BLV-api/foods?lang=de&limit=3000&operator=%3E%3D&amount=0&component="
-    const char* const kSwissKcalUrl = FETT_SWISS "1777";
-    const char* const kSwissProteinUrl = FETT_SWISS "15478";
-#undef FETT_SWISS
+#define TAGWERK_SWISS "https://api.webapp.prod.blv.foodcase-services.com/BLV_WebApp_WS/webresources/BLV-api/foods?lang=de&limit=3000&operator=%3E%3D&amount=0&component="
+    const char* const kSwissKcalUrl = TAGWERK_SWISS "1777";
+    const char* const kSwissProteinUrl = TAGWERK_SWISS "15478";
+#undef TAGWERK_SWISS
 
     namespace
     {

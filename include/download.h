@@ -12,7 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace fett
+namespace tagwerk
 {
     // Startet work nebenher. Abgebrochene Aufträge dürfen noch auslaufen, ohne dass jemand darauf wartet.
     void runBeside(std::function<void()> work);

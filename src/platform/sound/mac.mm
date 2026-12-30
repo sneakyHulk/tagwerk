@@ -2,7 +2,7 @@
 
 #import <AppKit/AppKit.h>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     bool playSound(Sound sound)
     {

@@ -13,6 +13,8 @@
 #include "scan.h"
 #include "sync.h"
 
+#include <nlohmann/json.hpp>
+
 #include <thread>
 #include <chrono>
 #include <atomic>
@@ -25,7 +27,7 @@
 #include <map>
 #include <set>
 
-using namespace fett;
+using namespace tagwerk;
 
 static int failures = 0;
 #define CHECK(x)                                                                                                       \
@@ -105,7 +107,7 @@ static const Food& builtinFood(const std::string& name)
 int main()
 {
     const Date monday = *parseDate("2026-12-28");
-    const auto dir = std::filesystem::temp_directory_path() / "fett_test";
+    const auto dir = std::filesystem::temp_directory_path() / "tagwerk_test";
     std::filesystem::remove_all(dir);
     const std::string path = (dir / "daten").string();
 
@@ -1037,12 +1039,10 @@ int main()
                      R"([{"uuid":"2","name":"B"},{"uuid":"1","name":"A"},{"uuid":"3","name":"C"}])"));
         CHECK(!mergeFile("essen.json", std::nullopt, "[]", "<html>") && !mergeFile("essen.json", std::nullopt, "[]", "{}"));
 
-        CHECK(serverAddress(" cloud.example.de/index.php/apps/files/ ") == "https://cloud.example.de");
+        CHECK(serverAddress(" tagwerk.example.de/_/ ") == "https://tagwerk.example.de");
         CHECK(serverAddress("https://example.de/nextcloud/") == "https://example.de/nextcloud" && serverAddress("http://localhost:8080/") == "http://localhost:8080");
         CHECK(serverAddress("http://cloud.example.de").empty() && serverAddress("https://ich@boese.de").empty() && serverAddress("http://localhost.boese.de").empty());
         CHECK(urlPart("a b/ü") == "a%20b%2F%C3%BC");
-        const auto listing = readListing(R"(<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/remote.php/dav/files/ich/Fett/</d:href><d:propstat><d:prop><d:getetag>&quot;o&quot;</d:getetag></d:prop></d:propstat></d:response><d:response><d:href>/remote.php/dav/files/ich/Fett/a%20b.json</d:href><d:propstat><d:prop><d:getetag>&quot;x1&quot;</d:getetag></d:prop></d:propstat></d:response></d:multistatus>)");
-        CHECK(listing.size() == 1 && listing.at("a b.json") == "\"x1\"");
     }
 
     // Datenversionen: umwandeln, das Original bleibt gleich
@@ -1106,51 +1106,115 @@ int main()
 
     // Zwei Geräte und ein nachgemachter Server
     {
-        struct File
+        using json = nlohmann::json;
+        struct Doc
         {
-            std::string body;
-            int version;
+            json content;
+            int rev = 0, seq = 0;
+            bool deleted = false;
+            std::string image = {};
         };
-        std::map<std::string, File> server;
-        std::set<std::string> folders;
-        int version = 0, puts = 0, status = 0;
+        std::map<std::string, Doc> server; // nachgemachter Server
+        int last = 0, puts = 0, status = 0, loaded = 0;
         std::function<void()> beforePut;
-        const std::string root = "https://c.de/remote.php/dav/files/ich%20bin/";
+        const auto revOf = [](const Doc& d) { return std::to_string(d.rev) + "-x"; };
+        const auto on = [&](const std::string& id) { return server.contains(id) && !server[id].deleted; };
+        const auto place = [&](const std::string& id, const json& content) { server[id] = {content, server[id].rev + 1, ++last, false, {}}; };
+        const auto drop = [&](const std::string& id) { server[id] = {{}, server[id].rev + 1, ++last, true, {}}; };
+        const auto count = [&](const std::string& start) { return std::count_if(server.begin(), server.end(), [&](const auto& d) { return d.first.starts_with(start) && !d.second.deleted; }); };
+        const std::string base = "https://c.de/api/tagwerk/", users = "https://c.de/api/collections/users/";
+        std::string password = "geheim-geheim", token = "t1";
         const Http http = [&](const HttpRequest& r, const std::atomic<bool>&) -> HttpAnswer
         {
             if (status)
                 return {status};
-            if (r.user != "ich" || r.password != "geheim" || !r.url.starts_with(root))
-                return {401};
-            const std::string path = r.url.substr(root.size());
-            const auto tag = [](int v) { return "\"" + std::to_string(v) + "\""; };
-            if (r.method == "MKCOL")
-                return {folders.insert(path).second ? 201 : 405};
-            if (r.method == "PROPFIND")
+            if (r.url == base + "info")
+                return {200, R"({"app":"tagwerk"})"};
+            const json sent = json::parse(r.body, nullptr, false);
+            const auto signedIn = [&] { return HttpAnswer{200, json{{"token", token}, {"record", {{"id", "k1"}}}}.dump()}; };
+            if (r.url == base + "konto")
+                return sent.at("code") != "code" ? HttpAnswer{403} : (password = sent.at("passwort"), HttpAnswer{200});
+            if (r.url == users + "auth-with-password")
+                return sent.at("identity") == "ich@c.de" && sent.at("password") == password ? signedIn() : HttpAnswer{400};
+            const auto head = [&](const std::string& name)
             {
-                if (!folders.contains(path))
-                    return {404};
-                std::string xml = "<d:multistatus><d:response><d:href>/x/" + path + "</d:href></d:response>";
-                for (const auto& [name, f] : server)
-                    if (name.starts_with(path) && name.find('/', path.size()) == std::string::npos)
-                        xml += "<d:response><d:href>/x/" + name + "</d:href><d:getetag>&quot;" + std::to_string(f.version) + "&quot;</d:getetag></d:response>";
-                for (const std::string& f : folders)
-                    if (f.size() > path.size() && f.starts_with(path) && f.find('/', path.size()) == f.size() - 1)
-                        xml += "<d:response><d:href>/x/" + f + "</d:href></d:response>";
-                return {207, xml + "</d:multistatus>"};
+                for (const auto& [n, v] : r.headers)
+                    if (n == name)
+                        return v;
+                return std::string();
+            };
+            if (head("Authorization") != token)
+                return {401};
+            if (r.url == users + "auth-refresh")
+                return signedIn();
+            if (r.url == users + "records/k1" && r.method == "PATCH")
+            {
+                if (sent.at("oldPassword") != password)
+                    return {400};
+                password = sent.at("password");
+                token += "x"; // alle alten sind damit ungültig
+                return {200};
             }
-            const auto it = server.find(path);
+            if (!r.url.starts_with(base))
+                return {403};
+            const std::string path = r.url.substr(base.size());
+            if (path.starts_with("aenderungen?seit="))
+            {
+                const int since = std::stoi(path.substr(17));
+                std::map<int, std::string> order;
+                for (const auto& [id, d] : server)
+                    if (d.seq > since || since > last)
+                        order[d.seq] = id;
+                json out{{"bis", last}, {"weiter", false}, {"alles", since > last}, {"eintraege", json::array()}};
+                for (const auto& [seq, id] : order)
+                {
+                    if (out["eintraege"].size() == 3) // kleine Seiten, damit auch das Blättern geprüft wird
+                    {
+                        out["weiter"] = true;
+                        break;
+                    }
+                    const Doc& d = server[id];
+                    json entry = d.deleted ? json::object() : d.content;
+                    entry["id"] = id;
+                    entry["stand"] = revOf(d);
+                    entry["geloescht"] = d.deleted;
+                    out["eintraege"].push_back(entry);
+                    out["bis"] = seq;
+                    ++loaded;
+                }
+                return {200, out.dump()};
+            }
+            if (path == "aenderungen" && r.method == "POST")
+            {
+                if (beforePut)
+                    std::exchange(beforePut, nullptr)();
+                ++puts;
+                for (const json& x : sent.at("eintraege"))
+                    if (const std::string id = x.at("id"); (on(id) ? revOf(server[id]) : "") != x.at("stand").get<std::string>())
+                        return {409};
+                json states = json::array();
+                for (json x : sent.at("eintraege"))
+                {
+                    const std::string id = x.at("id");
+                    const bool gone = x.value("geloescht", false);
+                    x.erase("id");
+                    x.erase("stand");
+                    gone ? drop(id) : place(id, x);
+                    states.push_back(revOf(server[id]));
+                }
+                return {200, json{{"staende", states}}.dump()};
+            }
+            if (!path.starts_with("bilder/"))
+                return {404};
+            const std::string id = "bild:" + path.substr(7, path.find('?') - 7);
             if (r.method == "GET")
-                return it == server.end() ? HttpAnswer{404} : HttpAnswer{200, it->second.body, tag(it->second.version)};
-            if (beforePut)
-                std::exchange(beforePut, nullptr)();
-            const auto now = server.find(path);
-            for (const auto& [name, value] : r.headers)
-                if ((name == "If-Match" && (now == server.end() || value != tag(now->second.version))) || (name == "If-None-Match" && now != server.end()))
-                    return {412};
+                return on(id) ? HttpAnswer{200, server[id].image} : HttpAnswer{404};
+            if ((on(id) ? revOf(server[id]) : "") != head("X-Stand"))
+                return {409};
             ++puts;
-            server[path] = {r.body, ++version};
-            return {201, "", tag(version)};
+            place(id, json::object());
+            server[id].image = r.body;
+            return {200, json{{"stand", revOf(server[id])}}.dump()};
         };
         const std::string one = path + "-geraet1", two = path + "-geraet2";
         std::filesystem::remove_all(one);
@@ -1159,13 +1223,14 @@ int main()
         const auto account = [](const std::string& folder)
         {
             std::filesystem::create_directories(folder + "/abgleich");
-            std::ofstream(folder + "/abgleich/konto.json") << R"({"adresse":"https://c.de","kennung":"ich bin","anmeldename":"ich"})";
+            std::ofstream(folder + "/abgleich/konto.json") << R"({"art":"pocketbase","adresse":"https://c.de","anmeldename":"ich@c.de","konto":"k1"})";
         };
         account(one);
         account(two);
         CloudHooks hooks;
         hooks.http = http;
-        hooks.loadSecret = [](const std::string& key) { return key == "ich@https://c.de" ? std::optional<std::string>("geheim") : std::nullopt; };
+        hooks.loadSecret = [](const std::string& key) { return key == "ich@c.de@https://c.de" ? std::optional<std::string>("t1") : std::nullopt; };
+        hooks.saveSecret = [](const std::string&, const std::string&) { return true; };
         hooks.removeSecret = [](const std::string&) {};
         const auto sync = [&](Store& s) // wie ein Neustart der App: der gemeinsame Stand kommt von der Platte
         {
@@ -1183,7 +1248,7 @@ int main()
         a.addFood(skyr);
         a.edit(monday).entries.push_back({600, "Skyr", {60, 11}});
         a.setExercise("Plank", {"Plank", 5, "20 Sek."});
-        CHECK(sync(a) && server.contains("Fett/v2/essen.json") && server.contains("Fett/bilder/skyr.jpg"));
+        CHECK(sync(a) && on("v2:essen") && count("v2:essen:") == 1 && on("bild:skyr.jpg"));
         // Ein neues Gerät mit den Startübungen übernimmt den Server, statt ihn zu überschreiben
         CHECK(sync(b) && b.day(monday).entries.size() == 1 && b.ownFoods().size() == 1 && b.loadImage("skyr.jpg").size() == 3);
         CHECK(std::any_of(b.training().begin(), b.training().end(), [](const Exercise& e) { return e.name == "Plank" && e.sets == 5; }));
@@ -1201,15 +1266,26 @@ int main()
             const auto& e = s->day(monday).entries;
             CHECK(e.size() == 2 && e[0].name == "Ei" && e[1].name == "Brot" && s->day(monday).weighings.size() == 1);
         }
-        // Ein anderes Gerät schreibt genau dazwischen
+        // Ein anderes Gerät schreibt genau dazwischen: etwas Neues und eine Änderung am selben Eintrag
+        const std::string egg = "v2:essen:" + std::to_string(stampOf(monday, 700)) + "|Ei";
+        CHECK(on(egg));
+        a.edit(monday).entries[0].n.protein = 8;
         a.edit(monday).entries.push_back({900, "Apfel", {50, 0}});
         beforePut = [&]
         {
-            std::string& body = server["Fett/v2/essen.json"].body;
-            body.insert(body.rfind(']'), R"(,{"zeitstempel":)" + std::to_string(stampOf(monday, 1000)) + R"(,"name":"Tee","kcal":1,"eiweiss_g":0})");
-            server["Fett/v2/essen.json"].version = ++version;
+            place("v2:essen:tee", {{"position", 99}, {"daten", {{"zeitstempel", stampOf(monday, 1000)}, {"name", "Tee"}, {"kcal", 1}, {"eiweiss_g", 0}}}});
+            json changed = server[egg].content;
+            changed["daten"]["kcal"] = 90;
+            place(egg, changed);
         };
         CHECK(sync(a) && a.day(monday).entries.size() == 4 && a.day(monday).entries.back().name == "Tee");
+        CHECK(a.day(monday).entries[0].n.kcal == 90 && a.day(monday).entries[0].n.protein == 8);
+        // Ein Eintrag mittendrin schreibt nur sich selbst und nicht alle dahinter neu
+        a.edit(monday).entries.insert(a.edit(monday).entries.begin() + 1, {750, "Kiwi", {40, 1}});
+        const int until = last;
+        CHECK(sync(a) && last == until + 1);
+        a.edit(monday).entries.erase(a.edit(monday).entries.begin() + 1);
+        CHECK(sync(a) && last == until + 2 && a.day(monday).entries.size() == 4);
 
         // Neues Bild auf einem Gerät
         Food f = b.ownFoods()[0];
@@ -1218,12 +1294,18 @@ int main()
         CHECK(sync(b) && sync(a) && a.loadImage(a.ownFoods()[0].image).size() == 4);
 
         // Kaputtes auf dem Server verändert hier nichts und wird nicht überschrieben
-        server["Fett/v2/essen.json"] = {R"([{"zeitstempel":1}])", ++version};
+        place("v2:essen:kaputt", {{"position", 100}, {"daten", {{"zeitstempel", 1}}}});
         CHECK(!mergeFile("x", std::nullopt, "[]", "kaputt"));
         std::printf("  (ein Fehler ist hier gewollt)\n");
-        CHECK(!sync(a) && a.day(monday).entries.size() == 4 && server["Fett/v2/essen.json"].body == R"([{"zeitstempel":1}])");
-        server.erase("Fett/v2/essen.json"); // fehlt dort ganz: kommt von hier wieder hoch
-        CHECK(sync(a) && a.day(monday).entries.size() == 4 && server.contains("Fett/v2/essen.json"));
+        CHECK(!sync(a) && a.day(monday).entries.size() == 4 && server["v2:essen:kaputt"].content["daten"].size() == 1);
+        for (auto& [id, d] : server) // fehlt dort ganz: kommt von hier wieder hoch
+            if (id.starts_with("v2:essen"))
+                drop(id);
+        CHECK(sync(a) && a.day(monday).entries.size() == 4 && on("v2:essen") && count("v2:essen:") == 4);
+        // Der letzte Eintrag einer Tabelle wird gelöscht: Leer ist etwas anderes als nicht vorhanden
+        CHECK(sync(b) && count("v2:gewicht:") == 1);
+        a.edit(monday).weighings.clear();
+        CHECK(sync(a) && count("v2:gewicht:") == 0 && on("v2:gewicht") && sync(b) && b.day(monday).weighings.empty() && count("v2:gewicht:") == 0);
         status = 401;
         a.edit(monday).entries.push_back({1100, "Nuss", {90, 3}});
         std::printf("  (ein Fehler ist hier gewollt)\n");
@@ -1332,14 +1414,19 @@ int main()
 
         // Beide Geräte und der Server haben noch Version 1, jedes Gerät hat seitdem etwas geändert
         server.clear();
-        folders = {"Fett/"};
+        last = 0;
         const auto food1 = [](const std::string& name, int kcal, const std::string& plu)
         {
             return "{\"name\":\"" + name + "\",\"kcal_je_100g\":" + std::to_string(kcal) + R"(,"eiweiss_g_je_100g":1,"einheit":"g","gramm_je_einheit":100,"barcode":"","artikelnummer":"","plu":")" + plu + R"(","bild":""})";
         };
         const std::string common = "[" + food1("Butter", 700, "") + "," + food1("Quark", 60, "") + "]";
         const std::string onServer = "[" + food1("Butter", 700, "") + "," + food1("Milch", 47, "") + "," + food1("Quark", 60, "") + "]";
-        server["Fett/lebensmittel.json"] = {onServer, ++version};
+        place("v1:lebensmittel", json::object());
+        for (int i = 0; const json& f : json::parse(onServer))
+            place("v1:lebensmittel:" + f.at("name").get<std::string>(), {{"position", ++i}, {"daten", f}});
+        std::map<std::string, std::string> original;
+        for (const auto& [id, d] : server)
+            original[id] = d.content.dump() + revOf(d);
         const auto device = [&](const std::string& folder, const std::string& local)
         {
             std::filesystem::remove_all(folder);
@@ -1361,111 +1448,59 @@ int main()
             CHECK(s->ownFoods().size() == 3 && !food(*s, "Butter") && food(*s, "Milch") && food(*s, "Reis"));
             CHECK(food(*s, "Quark") && food(*s, "Quark")->kcal100 == 67 && food(*s, "Quark")->plu == "7" && !s->question());
         }
-        CHECK(server["Fett/lebensmittel.json"].body == onServer && server.contains("Fett/v2/lebensmittel.json"));
+        CHECK(on("v2:lebensmittel") && std::all_of(original.begin(), original.end(), [&](const auto& o) { return server[o.first].content.dump() + revOf(server[o.first]) == o.second; }));
         CHECK(get(three + "/abgleich/stand/lebensmittel.json") == common);
         const int calm = puts;
         CHECK(sync(c) && sync(d) && sync(e) && puts == calm);
-        // Mit unserer Nextcloud-App: eigener Schlüssel, eigener Bereich, gleiche Regeln
+
+        // Verbinden mit Name und Passwort, danach nur noch Änderungen holen
         {
-            std::map<std::string, std::map<std::string, File>> area;
-            std::string key = "k1", asked;
-            int polls = 0, others = 0;
-            const std::string api = "https://c.de/index.php/apps/fett/api/";
-            const Http own = [&](const HttpRequest& r, const std::atomic<bool>&) -> HttpAnswer
-            {
-                const auto head = [&](const std::string& name)
-                {
-                    for (const auto& [n, v] : r.headers)
-                        if (n == name)
-                            return v;
-                    return std::string();
-                };
-                if (!r.url.starts_with(api) || !r.user.empty() || !r.password.empty())
-                {
-                    ++others;
-                    return {404};
-                }
-                const std::string path = r.url.substr(api.size());
-                if (path == "info")
-                    return {200, R"({"app":"fett","api":1})"};
-                if (path == "anmelden")
-                    return asked = r.body, HttpAnswer{200, R"({"login":"https://c.de/index.php/apps/fett/verbinden/1","token":"t"})"};
-                if (path == "abholen")
-                    return ++polls < 2 ? HttpAnswer{404, "[]"} : HttpAnswer{200, R"({"nutzer":"ich","schluessel":"k1"})"};
-                if (key.empty() || head("X-Fett-Key") != key)
-                    return {401};
-                if (path == "schluessel" && r.method == "DELETE")
-                    return key.clear(), HttpAnswer{200, "[]"};
-                if (path == "dateien")
-                {
-                    std::string out;
-                    for (const auto& [folder, files] : area)
-                    {
-                        out += (out.empty() ? "{\"" : ",\"") + folder + "\":{";
-                        for (bool first = true; const auto& [name, f] : files)
-                            out += (std::exchange(first, false) ? "\"" : ",\"") + name + "\":\"" + std::to_string(f.version) + "\"";
-                        out += "}";
-                    }
-                    return {200, out.empty() ? "{}" : out + "}"};
-                }
-                const std::string file = path.substr(8), folder = file.substr(0, file.find('/')), name = file.substr(file.find('/') + 1);
-                auto& files = area[folder];
-                const auto it = files.find(name);
-                if (r.method == "GET")
-                    return it == files.end() ? HttpAnswer{404} : HttpAnswer{200, it->second.body, std::to_string(it->second.version)};
-                if (head("X-Fett-State") != (it == files.end() ? "" : std::to_string(it->second.version)))
-                    return {412};
-                ++puts;
-                files[name] = {r.body, ++version};
-                return {200, "[]", std::to_string(version)};
-            };
             std::map<std::string, std::string> safe;
             CloudHooks h;
-            h.http = own;
-            h.device = "Mein Mac";
-            std::string opened;
-            h.openBrowser = [&](const std::string& url) { opened = url; };
+            h.http = http;
             h.saveSecret = [&](const std::string& k, const std::string& v) { safe[k] = v; return true; };
             h.loadSecret = [&](const std::string& k) { return safe.contains(k) ? std::optional(safe[k]) : std::nullopt; };
             h.removeSecret = [&](const std::string& k) { safe.erase(k); };
-            const std::string six = path + "-geraet6", seven = path + "-geraet7";
+            const std::string six = path + "-geraet6";
             std::filesystem::remove_all(six);
-            std::filesystem::remove_all(seven);
-            Store x(six, monday), y(seven, monday);
-            x.addFood({"Hafer", 370, 13, 50, "g"});
-            Food oats = *food(x, "Hafer");
-            oats.image = x.saveImage({4, 5}, "Hafer");
-            x.addFood(oats);
+            Store x(six, monday);
+            CloudSync c1(x, h);
+            const auto wait = [&](const auto& until)
             {
-                CloudSync c1(x, h);
-                c1.connect("c.de");
-                for (int i = 0; i < 1000 && (!c1.connected() || c1.last() == 0); ++i, std::this_thread::sleep_for(std::chrono::milliseconds(10)))
+                for (int i = 0; i < 1000 && !until(); ++i, std::this_thread::sleep_for(std::chrono::milliseconds(5)))
                     c1.update(true);
-                CHECK(c1.connected() && c1.account().ownApp && c1.last() > 0 && c1.error().empty() && asked == "name=Mein%20Mac");
-                CHECK(opened == "https://c.de/index.php/apps/fett/verbinden/1" && others == 0 && area["v2"].size() == Store::fileNames().size() && area["bilder"].size() == 1);
-            }
-            std::filesystem::create_directories(seven + "/abgleich");
-            std::filesystem::copy_file(six + "/abgleich/konto.json", seven + "/abgleich/konto.json");
-            const auto run = [&](Store& s)
-            {
-                CloudSync c1(s, h);
-                c1.touch();
-                c1.finish(20);
-                return c1.connected() && c1.error().empty();
+                return until();
             };
-            CHECK(run(y) && food(y, "Hafer") && y.loadImage(food(y, "Hafer")->image).size() == 2);
-            x.renameFood("Hafer", "Haferflocken");
-            edit(y, "Hafer", [](Food& f) { f.plu = "9"; });
-            CHECK(run(x) && run(y) && run(x) && food(x, "Haferflocken")->plu == "9" && food(y, "Haferflocken") && !food(y, "Hafer") && others == 0);
-            {
-                CloudSync c1(x, h);
-                c1.disconnect(); // meldet das Gerät auch auf dem Server ab
-            }
-            CHECK(key.empty() && safe.empty() && !std::filesystem::exists(six + "/abgleich/konto.json"));
+            c1.connect("c.de", "ich@c.de", "falsch");
+            CHECK(wait([&] { return !c1.loggingIn(); }) && !c1.connected() && c1.error() == "E-Mail oder Passwort stimmt nicht." && safe.empty());
+            c1.create("c.de", "ich@c.de", "zu kurz", "code");
+            CHECK(!c1.loggingIn() && c1.error().find("10 Zeichen") != std::string::npos);
+            c1.create("c.de", "ich@c.de", "ganz-neues-passwort", "falsch");
+            CHECK(wait([&] { return !c1.loggingIn(); }) && !c1.connected() && c1.error() == "Der Einladungscode stimmt nicht.");
+            c1.create("c.de", " ich@c.de ", "ganz-neues-passwort", " code\n");
+            CHECK(wait([&] { return c1.last() > 0; }) && c1.connected() && c1.account().id == "k1" && c1.error().empty() && safe.size() == 1);
+            CHECK(food(x, "Milch") && x.ownFoods().size() == 3 && get(six + "/abgleich/konto.json").find("passwort") == std::string::npos);
+            loaded = 0;
+            c.addFood({"Hafer", 370, 13, 50, "g"});
+            CHECK(sync(c));
+            loaded = 0;
+            c1.syncNow();
+            CHECK(wait([&] { return food(x, "Hafer") != nullptr; }) && loaded == 1); // nur der eine neue Eintrag
+            c1.changePassword("falsch", "noch-ein-passwort");
+            CHECK(wait([&] { return !c1.loggingIn(); }) && c1.connected() && c1.error().starts_with("Das alte Passwort") && safe.begin()->second == "t1");
+            c1.changePassword("ganz-neues-passwort", "noch-ein-passwort");
+            CHECK(wait([&] { return !c1.loggingIn(); }) && c1.connected() && c1.error().empty() && safe.begin()->second == "t1x" && password == "noch-ein-passwort");
+            c.addFood({"Dinkel", 340, 12, 50, "g"});
+            std::printf("  (ein Fehler ist hier gewollt)\n");
+            CHECK(!sync(c)); // die anderen Geräte müssen sich neu anmelden
+            token = "t1";
+            CHECK(sync(c));
+            c1.disconnect();
+            CHECK(!c1.connected() && safe.empty() && !std::filesystem::exists(six + "/abgleich/konto.json") && food(x, "Hafer"));
         }
 
         // Ein Gerät mit neuerer App war schon da
-        folders.insert("Fett/v3/");
+        place("v3:lebensmittel", json::object());
         c.addFood({"Neu", 1, 1});
         const int quiet = puts;
         CHECK(!sync(c) && puts == quiet && food(c, "Neu"));
@@ -1563,7 +1598,7 @@ int main()
         };
         const auto half = std::make_shared<Half>();
         CHECK(!half->http() && !half->camera()->available() && half->camera()->devices().empty() && !half->playSound(Sound::Go));
-        CHECK(half->decodeImage({1, 2}, 10).width == 0 && !half->saveSecret("a", "b") && !cloudHooks(half).http);
+        CHECK(half->decodeImage({1, 2}, 10).width == 0 && !half->saveSecret("a", "b") && !cloudHooks(half, "Test").http);
         Frame f{4, 2, std::vector<std::uint8_t>(32)};
         f.bgra[4] = 7; // zweites Bild der ersten Zeile: linker Rand des Quadrats
         CHECK(half->encodeSquare(f).size() == 1 && half->width == 2 && half->first == 7);

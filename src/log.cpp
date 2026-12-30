@@ -19,7 +19,7 @@
 #include <unistd.h>
 #endif
 
-namespace fett
+namespace tagwerk
 {
     namespace
     {
@@ -44,7 +44,7 @@ namespace fett
             // Hier sind nur wenige Systemaufrufe erlaubt, deshalb kein logLine().
             if (const int file = open(g_crashPath, O_WRONLY | O_APPEND | O_CREAT, 0644); file >= 0)
             {
-                char text[] = "ABSTURZ, Signal 00. Genaueres steht im Absturzbericht von macOS (Konsole, fett)\n";
+                char text[] = "ABSTURZ, Signal 00. Genaueres steht im Absturzbericht von macOS (Konsole, tagwerk)\n";
                 text[16] = char('0' + signal / 10 % 10);
                 text[17] = char('0' + signal % 10);
                 [[maybe_unused]] const auto written = write(file, text, sizeof text - 1);
@@ -70,7 +70,7 @@ namespace fett
     void logLine(const std::string& text)
     {
 #ifdef __ANDROID__
-        __android_log_write(ANDROID_LOG_INFO, "fett", text.c_str()); // so steht es auch in der Ausgabe von CLion
+        __android_log_write(ANDROID_LOG_INFO, "tagwerk", text.c_str()); // so steht es auch in der Ausgabe von CLion
 #endif
         std::lock_guard lock(g_mutex);
         if (g_path.empty())

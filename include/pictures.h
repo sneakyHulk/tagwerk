@@ -7,7 +7,7 @@
 #include <vector>
 
 // Bilder zu einem Namen suchen, bei mehreren Anbietern. Welches passt, entscheidet der Mensch.
-namespace fett
+namespace tagwerk
 {
     enum class PictureSource { LidlSwiss, LidlGermany, OpenFoodFacts, Wikipedia, Openverse };
     inline constexpr int kPictureSources = 5;

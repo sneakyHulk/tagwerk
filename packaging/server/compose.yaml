@@ -1,0 +1,24 @@
+# PocketBase für den Abgleich. Auf dem Server in diesem Ordner:  docker compose up -d --build
+name: tagwerk
+services:
+  server:
+    image: tagwerk-server
+    build:
+      context: .
+      additional_contexts:
+        pocketbase: ../../thirdparty/pocketbase
+    restart: unless-stopped
+    environment:
+      TAGWERK_EINLADUNG: ${TAGWERK_EINLADUNG?bitte in .env eintragen, siehe .env.beispiel}
+    volumes:
+      - daten:/pb/pb_data
+    # Nur auf dem Server selbst erreichbar. Nach außen geht es über einen Proxy mit HTTPS, siehe README.
+    ports:
+      - "127.0.0.1:8090:8090"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  daten:

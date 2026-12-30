@@ -7,7 +7,7 @@
 
 // Was die Android-Dateien gemeinsam brauchen. Android bietet manches nur über seine Java-Schnittstelle an,
 // deshalb wird es von hier aus C++ aufgerufen.
-namespace fett::android
+namespace tagwerk::android
 {
     extern ANativeActivity* activity; // setzt main_android.cpp
     JNIEnv* env();                    // für den laufenden Thread

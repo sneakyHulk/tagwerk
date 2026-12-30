@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace fett
+namespace tagwerk
 {
     namespace
     {

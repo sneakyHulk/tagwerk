@@ -3,9 +3,9 @@
 #import <Foundation/Foundation.h>
 
 // Folgt keiner Umleitung, sonst könnte die Anmeldung bei einem anderen Server landen.
-@interface FettOhneUmleitung : NSObject <NSURLSessionTaskDelegate>
+@interface TagwerkOhneUmleitung : NSObject <NSURLSessionTaskDelegate>
 @end
-@implementation FettOhneUmleitung
+@implementation TagwerkOhneUmleitung
 - (void)URLSession:(NSURLSession*)session
                           task:(NSURLSessionTask*)task
     willPerformHTTPRedirection:(NSHTTPURLResponse*)response
@@ -16,7 +16,7 @@
 }
 @end
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {
@@ -31,7 +31,7 @@ namespace fett::provider
                 c.HTTPShouldSetCookies = NO;
                 c.timeoutIntervalForRequest = 20;
                 c.timeoutIntervalForResource = 120;
-                return [NSURLSession sessionWithConfiguration:c delegate:[FettOhneUmleitung new] delegateQueue:nil];
+                return [NSURLSession sessionWithConfiguration:c delegate:[TagwerkOhneUmleitung new] delegateQueue:nil];
             }();
             return s;
         }
@@ -48,7 +48,7 @@ namespace fett::provider
                 const bool follow = r.follow && r.user.empty(); // mit Passwort nie zu einem anderen Server
                 if (follow)
                     request.timeoutInterval = 10;
-                [request setValue:@"Fett" forHTTPHeaderField:@"User-Agent"];
+                [request setValue:@"Tagwerk" forHTTPHeaderField:@"User-Agent"];
                 for (const auto& [name, value] : r.headers)
                     [request setValue:text(value) forHTTPHeaderField:text(name)];
                 if (!r.user.empty())

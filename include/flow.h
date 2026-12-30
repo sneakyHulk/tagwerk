@@ -7,7 +7,7 @@
 
 // Dieselben Bedienelemente wie in ImGui, aber sie rücken in die nächste Zeile, wenn sie neben dem letzten keinen Platz haben,
 // und werden schmaler, wenn das Fenster zu klein ist.
-namespace fett::flow
+namespace tagwerk::flow
 {
     constexpr float kTwoColumns = 700; // ab dieser Breite stehen zwei Karten nebeneinander
 

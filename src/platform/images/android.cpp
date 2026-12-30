@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {

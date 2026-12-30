@@ -9,7 +9,7 @@
 //
 // Neue Version anlegen: src/versions/v3.cpp mit einem Schritt von 2 nach 3 schreiben, in versions.cpp in die Liste
 // eintragen und in CMakeLists.txt aufnehmen. Bestehende Schritte bleiben danach für immer, wie sie sind.
-namespace fett
+namespace tagwerk
 {
     using Files = std::map<std::string, std::string>; // Dateiname -> Inhalt
 

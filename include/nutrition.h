@@ -8,7 +8,7 @@
 #include <vector>
 
 // Amtliche Nährwerttabellen. In data/naehrwerte liegen die unveränderten Originaldateien, gesucht wird auf dem Mac.
-namespace fett
+namespace tagwerk
 {
     using FoodTable = std::vector<Food>; // nur Name, kcal und Eiweiß je 100 g
 

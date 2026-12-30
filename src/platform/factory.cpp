@@ -1,16 +1,14 @@
 // Setzt die Umsetzungen, die CMake ausgesucht hat, zu einer Plattform zusammen.
 #include "providers.h"
 
-namespace fett
+namespace tagwerk
 {
     namespace
     {
         class System : public Platform
         {
         public:
-            std::string device() const override { return provider::device(); }
             Http http() override { return provider::http(); }
-            void openBrowser(const std::string& url) override { provider::openBrowser(url); }
             bool saveSecret(const std::string& key, const std::string& secret) override { return provider::saveSecret(key, secret); }
             std::optional<std::string> loadSecret(const std::string& key) override { return provider::loadSecret(key); }
             void removeSecret(const std::string& key) override { provider::removeSecret(key); }

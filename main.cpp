@@ -23,9 +23,9 @@ namespace
 {
     std::string dataPath()
     {
-        if (const char* own = std::getenv("FETT_DATEN")) // für Tests
+        if (const char* own = std::getenv("TAGWERK_DATEN")) // für Tests
             return own;
-        return FETT_DATA_DIR;
+        return TAGWERK_DATA_DIR;
     }
 
     ImFont* loadFont(std::initializer_list<const char*> paths)
@@ -37,7 +37,7 @@ namespace
     }
 
     // Benutzt eine vorhandene Textur weiter, sonst entsteht eine neue.
-    ImTextureID uploadFrame(const fett::Frame& f, ImTextureID old)
+    ImTextureID uploadFrame(const tagwerk::Frame& f, ImTextureID old)
     {
         GLuint texture = GLuint(old);
         if (!texture)
@@ -56,16 +56,16 @@ namespace
     // Für Prüfungen: erkennt den Inhalt einer Bilddatei wie die Kamera.
     int scanFile(const char* path)
     {
-        const fett::Scan scan = fett::createPlatform()->scanImageFile(path);
+        const tagwerk::Scan scan = tagwerk::createPlatform()->scanImageFile(path);
         std::printf("Barcode: %s\nBild: ", scan.barcode.c_str());
         for (const std::string& label : scan.labels)
             std::printf("%s ", label.c_str());
-        std::printf("-> %s\nText:", fett::foodForLabels(scan.labels).c_str());
-        for (const fett::TextBox& t : scan.text)
+        std::printf("-> %s\nText:", tagwerk::foodForLabels(scan.labels).c_str());
+        for (const tagwerk::TextBox& t : scan.text)
             std::printf(" [%s]", t.text.c_str());
-        if (const auto n = fett::readLabel(scan.text))
+        if (const auto n = tagwerk::readLabel(scan.text))
             std::printf("\nNährwerte: %.1f kcal, %.1f g Eiweiß", n->kcal, n->protein);
-        std::printf("\nSchriftzug: %s\n", fett::readHeadline(scan.text).c_str());
+        std::printf("\nSchriftzug: %s\n", tagwerk::readHeadline(scan.text).c_str());
         return 0;
     }
 
@@ -82,14 +82,14 @@ namespace
     }
 }
 
-// Aufruf zum Prüfen: fett --erkennen foto.jpg, --kassenzettel foto.jpg, --mensazettel foto.jpg, oder fett --bild datei.ppm [Seite 0-7] [Übung 0-5 oder Mahlzeit 0-9] [Sekunde der Animation]
+// Aufruf zum Prüfen: tagwerk --erkennen foto.jpg, --kassenzettel foto.jpg, --mensazettel foto.jpg, oder tagwerk --bild datei.ppm [Seite 0-7] [Übung 0-5 oder Mahlzeit 0-9] [Sekunde der Animation]
 int main(int argc, char** argv)
 {
     if (argc == 3 && std::string(argv[1]) == "--erkennen")
         return scanFile(argv[2]);
     if (argc == 3 && std::string(argv[1]) == "--mensazettel")
     {
-        const auto receipt = fett::readMensaReceipt(fett::createPlatform()->scanImageFile(argv[2], true).text);
+        const auto receipt = tagwerk::readMensaReceipt(tagwerk::createPlatform()->scanImageFile(argv[2], true).text);
         for (const auto& item : receipt.items)
             std::printf("%6.2f  %4.0f g  %s\n", item.price, item.grams, item.name.c_str());
         std::printf("Gesamt %.2f\n", receipt.total);
@@ -97,19 +97,19 @@ int main(int argc, char** argv)
     }
     if (argc == 3 && std::string(argv[1]) == "--kassenzettel")
     {
-        for (const auto& item : fett::readReceipt(fett::createPlatform()->scanImageFile(argv[2], true).text))
+        for (const auto& item : tagwerk::readReceipt(tagwerk::createPlatform()->scanImageFile(argv[2], true).text))
             std::printf("%6.2f  %s\n", item.price, item.name.c_str());
         return 0;
     }
     const bool snapshot = argc >= 3 && std::string(argv[1]) == "--bild";
     if (!snapshot)
     {
-        fett::openLog(dataPath() + "/log/log.txt");
-        fett::logCrashes();
-        fett::logLine("App gestartet, gebaut " __DATE__ " " __TIME__);
+        tagwerk::openLog(dataPath() + "/log/log.txt");
+        tagwerk::logCrashes();
+        tagwerk::logLine("App gestartet, gebaut " __DATE__ " " __TIME__);
     }
 
-    glfwSetErrorCallback([](int code, const char* text) { fett::logLine("Fenster-Fehler " + std::to_string(code) + ": " + text); });
+    glfwSetErrorCallback([](int code, const char* text) { tagwerk::logLine("Fenster-Fehler " + std::to_string(code) + ": " + text); });
     if (!glfwInit())
         return 1;
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -117,7 +117,7 @@ int main(int argc, char** argv)
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
     glfwWindowHint(GLFW_VISIBLE, snapshot ? GLFW_FALSE : GLFW_TRUE);
-    GLFWwindow* window = glfwCreateWindow(1080, 860, "Fett", nullptr, nullptr);
+    GLFWwindow* window = glfwCreateWindow(1080, 860, "Tagwerk", nullptr, nullptr);
     if (!window)
     {
         glfwTerminate();
@@ -134,8 +134,8 @@ int main(int argc, char** argv)
     // Komma als Dezimalzeichen in den Eingabefeldern
     if (std::setlocale(LC_NUMERIC, "de_DE.UTF-8"))
         ImGui::GetPlatformIO().Platform_LocaleDecimalPoint = ',';
-    fett::applyStyle();
-    fett::Fonts fonts;
+    tagwerk::applyStyle();
+    tagwerk::Fonts fonts;
     fonts.regular = loadFont({"/System/Library/Fonts/Supplemental/Arial.ttf",
                               "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "C:/Windows/Fonts/arial.ttf"});
     fonts.bold = loadFont({"/System/Library/Fonts/Supplemental/Arial Bold.ttf",
@@ -143,20 +143,20 @@ int main(int argc, char** argv)
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 150");
 
-    fett::Store store(dataPath(), fett::todayLocal());
+    tagwerk::Store store(dataPath(), tagwerk::todayLocal());
     const std::string message = store.load();
     store.save(true); // Übungen, Mahlzeiten und Sportarten stehen so von Anfang an im Datenordner
     // Vor glfwTerminate() abbauen, damit die Kamera sicher aus ist.
-    const auto platform = fett::createPlatform();
-    auto uiOwner = std::make_unique<fett::Ui>(store, fonts, message, platform, uploadFrame);
-    fett::Ui& ui = *uiOwner;
+    const auto platform = tagwerk::createPlatform();
+    auto uiOwner = std::make_unique<tagwerk::Ui>(store, fonts, message, platform, uploadFrame);
+    tagwerk::Ui& ui = *uiOwner;
     if (!snapshot)
     {
-        ui.useCloud(fett::cloudHooks(platform));
-        ui.onSound([platform](fett::Sound sound) { platform->playSound(sound); });
+        ui.useCloud(tagwerk::cloudHooks(platform, "Mac"));
+        ui.onSound([platform](tagwerk::Sound sound) { platform->playSound(sound); });
     }
     if (snapshot && argc >= 4)
-        ui.show(fett::Page(std::clamp(std::atoi(argv[3]), 0, 7)), argc >= 5 ? std::clamp(std::atoi(argv[4]), 0, 5) : -1);
+        ui.show(tagwerk::Page(std::clamp(std::atoi(argv[3]), 0, 7)), argc >= 5 ? std::clamp(std::atoi(argv[4]), 0, 5) : -1);
 
     if (snapshot && argc == 5 && std::string(argv[3]) == "7")
         ui.showRecipe(std::atoi(argv[4]));
@@ -190,12 +190,12 @@ int main(int argc, char** argv)
 
     if (!snapshot)
     {
-        glfwHideWindow(window); // die letzten Änderungen gehen noch zu Nextcloud
+        glfwHideWindow(window); // die letzten Änderungen gehen noch zum Server
         ui.finishCloud();
     }
     uiOwner.reset();
-    fett::finishDownloads();
-    fett::logLine("App beendet");
+    tagwerk::finishDownloads();
+    tagwerk::logLine("App beendet");
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
     ImGui::DestroyContext();

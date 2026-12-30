@@ -11,7 +11,7 @@
     <key>CFBundleShortVersionString</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSCameraUsageDescription</key>
-    <string>Fett erkennt mit der Kamera Barcodes, Nährwerttabellen und Lebensmittel. Gespeichert werden nur Fotos, die du selbst auslöst.</string>
+    <string>Tagwerk erkennt mit der Kamera Barcodes, Nährwerttabellen und Lebensmittel. Gespeichert werden nur Fotos, die du selbst auslöst.</string>
     <key>NSCameraUseContinuityCameraDeviceType</key><true/>
 </dict>
 </plist>

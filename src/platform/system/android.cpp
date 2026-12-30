@@ -5,7 +5,7 @@
 
 #include <cstdarg>
 
-namespace fett::android
+namespace tagwerk::android
 {
     ANativeActivity* activity = nullptr;
 
@@ -99,27 +99,5 @@ namespace fett::android
         const jobject result = env()->CallStaticObjectMethodV(c, id, args);
         va_end(args);
         return failed() ? nullptr : result;
-    }
-}
-
-namespace fett::provider
-{
-    std::string device() { return "Fett auf dem Handy"; }
-
-    void openBrowser(const std::string& url)
-    {
-        using namespace android;
-        const Scope scope;
-        JNIEnv* e = env();
-        const jobject address = fromClass("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;", e->NewStringUTF(url.c_str()));
-        const jclass intent = e->FindClass("android/content/Intent");
-        const jobject view = e->NewObject(intent, e->GetMethodID(intent, "<init>", "(Ljava/lang/String;Landroid/net/Uri;)V"),
-                                          e->NewStringUTF("android.intent.action.VIEW"), address);
-        if (failed())
-            return;
-        const jclass cls = e->GetObjectClass(activity->clazz);
-        e->CallVoidMethod(activity->clazz, e->GetMethodID(cls, "startActivity", "(Landroid/content/Intent;)V"), view);
-        if (failed())
-            logLine("Der Browser lässt sich nicht öffnen");
     }
 }

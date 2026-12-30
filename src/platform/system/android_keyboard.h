@@ -7,7 +7,7 @@
 
 // Die Bildschirmtastatur. Umlaute, Emojis und den Ziffernblock gibt Android nur einem eigenen Textfeld,
 // deshalb liegt ein unsichtbares hinter der App. Was dort eingetippt wird, bekommt ImGui.
-namespace fett::android
+namespace tagwerk::android
 {
     void openKeyboardField(ANativeActivity* activity); // im Haupt-Thread, bevor die App startet
     void runOnMain(std::function<void()> work);        // Android erlaubt das Textfeld nur im Haupt-Thread

@@ -5,7 +5,7 @@
 #include <format>
 #include <mutex>
 
-namespace fett
+namespace tagwerk
 {
     namespace
     {
@@ -18,7 +18,7 @@ namespace fett
                 return {0, "", "", "hier gibt es kein Netzwerk"};
             HttpRequest request;
             request.url = url;
-            request.headers = {{"User-Agent", "Fett/0.1"}};
+            request.headers = {{"User-Agent", "Tagwerk/0.1"}};
             request.follow = true;
             return http(request, cancel);
         }

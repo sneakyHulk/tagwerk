@@ -3,7 +3,7 @@
 #include "scan.h"
 
 // Kassenzettel lesen: aus erkanntem Text werden Artikelzeilen.
-namespace fett
+namespace tagwerk
 {
     struct ReceiptItem
     {

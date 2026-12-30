@@ -6,7 +6,7 @@
 #include <map>
 
 // Mensa Garching: Speiseplan aus der offenen eat-api der TUM-Entwicklergruppe, geschätzte Nährwerte, Kassenzettel
-namespace fett
+namespace tagwerk
 {
     inline constexpr std::array<const char*, 3> kMensaGroups{"Studierende", "Bedienstete", "Gäste"};
 

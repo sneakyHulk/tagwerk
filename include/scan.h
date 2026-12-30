@@ -3,7 +3,7 @@
 #include "core.h"
 
 // Auswertung dessen, was die Kamera erkennt. Ohne Kamera und Netz, damit es testbar bleibt.
-namespace fett
+namespace tagwerk
 {
     // Erkannter Text, Koordinaten 0..1 mit Ursprung oben links
     struct TextBox

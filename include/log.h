@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace fett
+namespace tagwerk
 {
     // Schreibt Zeilen mit Zeitstempel in eine Datei. Vor openLog() passiert nichts, zum Beispiel in den Tests.
     // Ab 1 MB wird die Datei zu "…-alt.txt" und eine neue begonnen.

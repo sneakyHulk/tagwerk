@@ -8,7 +8,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {

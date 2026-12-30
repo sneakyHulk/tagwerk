@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {
@@ -13,7 +13,7 @@ namespace fett::provider
         NSMutableDictionary* item(const std::string& key)
         {
             return [@{(id)kSecClass : (id)kSecClassGenericPassword,
-                      (id)kSecAttrService : @"Fett Nextcloud",
+                      (id)kSecAttrService : @"Tagwerk Abgleich",
                       (id)kSecAttrAccount : text(key)} mutableCopy];
         }
     }

@@ -1,5 +1,6 @@
 #include "sync.h"
 #include "cloud/cloud.h"
+#include "entries.h"
 #include "versions.h"
 #include "log.h"
 
@@ -15,7 +16,7 @@
 #include <set>
 #include <thread>
 
-namespace fett
+namespace tagwerk
 {
     using ordered = nlohmann::ordered_json;
     namespace fs = std::filesystem;
@@ -71,15 +72,9 @@ namespace fett
         Items itemsOf(const ordered& list)
         {
             Items r;
-            for (const ordered& o : list)
-            {
-                const std::string first = keyOf(o);
-                std::string key = first;
-                for (int i = 2; r.values.contains(key); ++i)
-                    key = first + "#" + std::to_string(i);
-                r.order.push_back(key);
-                r.values.emplace(key, o);
-            }
+            r.order = entryKeys(list);
+            for (size_t i = 0; i < r.order.size(); ++i)
+                r.values.emplace(r.order[i], list[i]);
             return r;
         }
 
@@ -462,60 +457,37 @@ namespace fett
             return name == "localhost" || name == "127.0.0.1";
         }
 
-        std::string decode(const std::string& s)
-        {
-            std::string out;
-            for (size_t i = 0; i < s.size(); ++i)
-                if (s[i] == '%' && i + 2 < s.size() && std::isxdigit((unsigned char)s[i + 1]) && std::isxdigit((unsigned char)s[i + 2]))
-                {
-                    out += char(std::stoi(s.substr(i + 1, 2), nullptr, 16));
-                    i += 2;
-                }
-                else
-                    out += s[i];
-            return out;
-        }
-
-        std::string unescape(std::string s)
-        {
-            for (const auto& [from, to] : {std::pair{"&quot;", "\""}, {"&#34;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}})
-                for (size_t p = 0; (p = s.find(from, p)) != std::string::npos; p += 1)
-                    s.replace(p, std::string(from).size(), to);
-            return s;
-        }
-
-        // Inhalt des ersten Elements mit diesem Namen, der Namensraum davor ist egal
-        std::string element(const std::string& xml, const std::string& name)
-        {
-            for (size_t p = 0; (p = xml.find(name, p)) != std::string::npos; ++p)
-            {
-                const size_t open = xml.rfind('<', p);
-                const size_t after = p + name.size();
-                if (open == std::string::npos || (open + 1 != p && xml[p - 1] != ':') || xml[open + 1] == '/' || after >= xml.size() ||
-                    (xml[after] != '>' && xml[after] != ' '))
-                    continue;
-                const size_t from = xml.find('>', after), to = xml.find("</", from);
-                if (from == std::string::npos || to == std::string::npos)
-                    return "";
-                return unescape(xml.substr(from + 1, to - from - 1));
-            }
-            return "";
-        }
-
         std::string describe(const HttpAnswer& a)
         {
             if (a.status == 0)
-                return a.error.empty() ? "Keine Verbindung zu Nextcloud" : "Keine Verbindung zu Nextcloud: " + a.error;
+                return a.error.empty() ? "Keine Verbindung zum Server" : "Keine Verbindung zum Server: " + a.error;
             if (a.status == 401)
-                return "Nextcloud lehnt die Anmeldung ab. Bitte neu verbinden.";
+                return "Du bist hier nicht mehr angemeldet. Bitte trennen und neu anmelden.";
+            if (a.status == 429)
+                return "Zu viele Versuche. Bitte in ein paar Minuten noch einmal.";
             if (a.status == 507)
-                return "In deiner Nextcloud ist kein Platz mehr.";
-            if (a.status == 503)
-                return "Nextcloud ist gerade im Wartungsmodus.";
+                return "Dein Konto auf dem Server ist voll.";
+            if (a.status == 412)
+                return "Andere Geräte gleichen gerade auch ab, gleich noch einmal.";
             if (a.status >= 300 && a.status < 400)
-                return "Die Adresse leitet weiter. Bitte die Adresse nehmen, die im Browser steht.";
-            return std::format("Nextcloud antwortet mit Fehler {}", a.status);
+                return "Die Adresse leitet weiter. Bitte die Adresse nehmen, bei der man am Ende landet.";
+            return std::format("Der Server antwortet mit Fehler {}", a.status);
         }
+    }
+
+    std::vector<std::string> entryKeys(const ordered& list)
+    {
+        std::vector<std::string> out;
+        std::set<std::string> known;
+        for (const ordered& o : list)
+        {
+            const std::string first = keyOf(o);
+            std::string key = first;
+            for (int i = 2; !known.insert(key).second; ++i)
+                key = first + "#" + std::to_string(i);
+            out.push_back(key);
+        }
+        return out;
     }
 
     bool sameJson(const std::string& a, const std::string& b)
@@ -558,36 +530,6 @@ namespace fett
         return std::nullopt;
     }
 
-    std::map<std::string, std::string> readListing(const std::string& xml, std::set<std::string>* folders)
-    {
-        std::map<std::string, std::string> out;
-        const auto next = [&](size_t from) // Anfang des nächsten <d:response>
-        {
-            for (size_t p = from; (p = xml.find("response", p)) != std::string::npos; ++p)
-            {
-                const size_t open = xml.rfind('<', p);
-                if (open != std::string::npos && open >= from && xml[open + 1] != '/' && (open + 1 == p || xml[p - 1] == ':') && xml[p + 8] == '>')
-                    return p + 8;
-            }
-            return std::string::npos;
-        };
-        for (size_t p = next(0); p != std::string::npos;)
-        {
-            const size_t end = next(p);
-            const std::string part = xml.substr(p, end == std::string::npos ? end : end - p);
-            std::string href = element(part, "href");
-            if (!href.empty() && href.back() != '/')
-                out[decode(href.substr(href.rfind('/') + 1))] = element(part, "getetag");
-            else if (folders && href.size() > 1)
-            {
-                href.pop_back(); // der aufgelistete Ordner selbst ist auch dabei
-                folders->insert(decode(href.substr(href.rfind('/') + 1)));
-            }
-            p = end;
-        }
-        return out;
-    }
-
     std::string urlPart(const std::string& text)
     {
         std::string out;
@@ -613,7 +555,7 @@ namespace fett
         if (!safe || host.empty() || s.find_first_of(" \"<>\\") != std::string::npos || host.find('@') != std::string::npos)
             return "";
         s = s.substr(0, s.find_first_of("?#"));
-        for (const char* tail : {"/index.php", "/apps/", "/login", "/remote.php", "/settings/"})
+        for (const char* tail : {"/_/", "/api/"})
             s = s.substr(0, s.find(tail, s.find("://") + 3));
         while (s.ends_with('/'))
             s.pop_back();
@@ -624,25 +566,26 @@ namespace fett
     {
         SyncDone done;
         done.state = job.state;
-        const auto server = cloud::create(job.account, job.password, http, cancel);
+        std::shared_ptr<cloud::Memory> memory = job.memory;
+        const auto server = cloud::create(job.account, job.token, http, cancel, memory);
+        done.memory = memory;
         const auto fail = [&](const HttpAnswer& a)
         {
             done.error = describe(a);
             done.denied = a.status == 401;
             return done;
         };
-        // Auch auf dem Server hat jede Datenversion ihren Ordner, Version 1 liegt direkt in "Fett".
+        // Auch auf dem Server liegen die Datenversionen nebeneinander.
         std::set<std::string> folders;
-        const auto top = server->list("", &folders);
-        if (!top)
+        if (!server->list("", &folders))
             return fail(server->failed);
-        int older = top->contains("lebensmittel.json") || top->contains("essen.json") || top->contains("einstellungen.json") ? 1 : 0;
+        int older = 0;
         for (const std::string& f : folders)
         {
             const int version = versionOf(f);
             if (version > dataVersion())
             {
-                done.error = "Auf Nextcloud liegen schon Daten einer neueren App-Version. Bitte aktualisiere hier die App.";
+                done.error = "Auf dem Server liegen schon Daten einer neueren App-Version. Bitte aktualisiere hier die App.";
                 return done;
             }
             if (version < dataVersion())
@@ -659,8 +602,8 @@ namespace fett
         const auto names = Store::fileNames();
         if (older > 0 && (job.state.converted || job.state.base.empty()) && std::any_of(names.begin(), names.end(), missing))
         {
-            const std::string from = older == 1 ? "" : versionName(older);
-            const auto there = older == 1 ? top : server->list(from);
+            const std::string from = versionName(older);
+            const auto there = server->list(from);
             if (!there)
                 return fail(server->failed);
             for (const auto& [name, etag] : *there)
@@ -677,7 +620,7 @@ namespace fett
             }
             catch (const std::exception&)
             {
-                done.error = "Die älteren Daten auf Nextcloud konnten nicht umgewandelt werden, es wurde nichts verändert.";
+                done.error = "Die älteren Daten auf dem Server konnten nicht umgewandelt werden, es wurde nichts verändert.";
                 return done;
             }
         }
@@ -718,7 +661,7 @@ namespace fett
                 }
                 if (loaded && !Store::readable(job.folder, name, *theirs))
                 {
-                    problem = name + " auf Nextcloud ist nicht lesbar und wird nicht verändert.";
+                    problem = name + " auf dem Server ist nicht lesbar und wird nicht verändert.";
                     break;
                 }
                 if (mine == job.local.end() && !theirs)
@@ -741,10 +684,11 @@ namespace fett
                 else
                 {
                     const HttpAnswer a = server->put(root, name, *merged, etag);
-                    if (a.status == 412 || a.status == 423) // ein anderes Gerät war schneller
+                    if (a.status == 412) // ein anderes Gerät war schneller
                     {
-                        if (attempt >= 3)
+                        if (attempt >= 5)
                             return fail(a);
+                        std::this_thread::sleep_for(std::chrono::milliseconds(100 * attempt));
                         remote = server->list(root);
                         if (!remote)
                             return fail(server->failed);
@@ -813,7 +757,7 @@ namespace fett
                     }
                 }
                 const HttpAnswer a = server->put(folder, name, bytes, on == there->end() ? "" : on->second);
-                if (a.status == 412 || a.status == 423)
+                if (a.status == 412)
                     continue; // beim nächsten Mal
                 if (a.status != 200 && a.status != 201 && a.status != 204)
                     return fail(a);
@@ -830,8 +774,8 @@ namespace fett
     CloudSync::CloudSync(Store& store, CloudHooks hooks) : m_store(store), m_hooks(std::move(hooks))
     {
         if (const auto j = parse(readFile(syncFolder(store.path()) / "konto.json")); j && j->is_object())
-            if (CloudAccount a{serverAddress(text(*j, "adresse")), text(*j, "kennung"), text(*j, "anmeldename"), j->value("eigene_app", false)};
-                !a.server.empty() && !a.user.empty() && !a.login.empty())
+            if (CloudAccount a{serverAddress(text(*j, "adresse")), text(*j, "anmeldename"), text(*j, "konto"), m_hooks.device};
+                text(*j, "art") == "pocketbase" && !a.server.empty() && !a.login.empty() && !a.id.empty())
             {
                 m_account = a;
                 m_state = loadState(store.path());
@@ -844,117 +788,113 @@ namespace fett
             m_loginShared->cancel = true;
         if (m_workShared)
             m_workShared->cancel = true;
-        if (m_leave.valid() && m_leave.wait_for(std::chrono::seconds(3)) != std::future_status::ready)
-            m_leaveShared->cancel = true;
         // Die Futures warten hier, bis der Abbruch angekommen ist.
     }
 
-    void CloudSync::connect(const std::string& address)
+    namespace
+    {
+        std::string trimmed(std::string s)
+        {
+            s.erase(0, s.find_first_not_of(" \t\n"));
+            s.erase(s.find_last_not_of(" \t\n") + 1);
+            return s;
+        }
+
+        size_t length(const std::string& s) // in Zeichen, nicht in Bytes
+        {
+            return size_t(std::count_if(s.begin(), s.end(), [](char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
+        }
+
+        HttpAnswer sendJson(const Http& http, const std::string& method, const std::string& url, const ordered& body, const std::atomic<bool>& cancel, const std::string& token = "")
+        {
+            std::vector<std::pair<std::string, std::string>> headers{{"Content-Type", "application/json"}};
+            if (!token.empty())
+                headers.push_back({"Authorization", token});
+            return http({method, url, headers, body.dump(-1, ' ', false, ordered::error_handler_t::replace)}, cancel);
+        }
+
+        const char* const kUsers = "/api/collections/users/";
+        const char* const kBadAddress = "Diese Adresse geht nicht. Sie sieht etwa so aus: https://tagwerk.example.de";
+    }
+
+    // before läuft vor dem Anmelden und meldet einen Fehler oder nichts
+    void CloudSync::login(std::function<std::string(const std::atomic<bool>&)> before, CloudAccount account, std::string password)
+    {
+        m_error.clear();
+        m_loginShared = std::make_shared<Shared>();
+        m_login = std::async(std::launch::async, [before = std::move(before), account = std::move(account), password = std::move(password), http = m_hooks.http,
+                                                  shared = m_loginShared]() mutable -> Login
+        {
+            const auto broken = [&](const std::string& why) { return Login{{}, "", shared->cancel ? "" : why}; };
+            const HttpAnswer info = http({"GET", account.server + "/api/tagwerk/info"}, shared->cancel);
+            const auto i = parse(info.body);
+            if (info.status == 0 || (info.status >= 300 && info.status < 400) || info.status >= 500)
+                return broken(describe(info));
+            if (info.status != 200 || !i || !i->is_object() || text(*i, "app") != "tagwerk")
+                return broken("Unter dieser Adresse antwortet kein Tagwerk-Server.");
+            if (const std::string problem = before ? before(shared->cancel) : ""; !problem.empty())
+                return broken(problem);
+            const HttpAnswer a = sendJson(http, "POST", account.server + kUsers + "auth-with-password", {{"identity", account.login}, {"password", password}}, shared->cancel);
+            if (a.status == 400)
+                return broken("E-Mail oder Passwort stimmt nicht.");
+            const auto j = parse(a.body);
+            const auto who = j && j->is_object() ? field(*j, "record") : Maybe();
+            if (a.status != 200 || !who || !who->is_object())
+                return broken(describe(a));
+            account.id = text(*who, "id");
+            const std::string token = text(*j, "token");
+            if (account.id.empty() || token.empty())
+                return broken("Die Antwort vom Server war nicht lesbar.");
+            return {account, token, ""};
+        });
+    }
+
+    void CloudSync::connect(const std::string& address, const std::string& mail, const std::string& password)
     {
         const std::string server = serverAddress(address);
         if (server.empty())
+            m_error = kBadAddress;
+        else if (!m_login.valid() && m_hooks.http)
+            login({}, {server, trimmed(mail), "", m_hooks.device}, password);
+    }
+
+    void CloudSync::create(const std::string& address, const std::string& mail, const std::string& password, const std::string& code)
+    {
+        const std::string server = serverAddress(address), user = trimmed(mail);
+        if (server.empty())
+            m_error = kBadAddress;
+        else if (user.find('@') == std::string::npos)
+            m_error = "Das ist keine E-Mail-Adresse.";
+        else if (length(password) < 10)
+            m_error = "Das Passwort braucht mindestens 10 Zeichen.";
+        else if (!m_login.valid() && m_hooks.http)
+            login([=, http = m_hooks.http](const std::atomic<bool>& cancel) -> std::string
+            {
+                const HttpAnswer a = sendJson(http, "POST", server + "/api/tagwerk/konto", {{"email", user}, {"passwort", password}, {"code", trimmed(code)}}, cancel);
+                return a.status == 200   ? ""
+                       : a.status == 403 ? "Der Einladungscode stimmt nicht."
+                       : a.status == 400 ? "Mit dieser E-Mail geht es nicht. Vielleicht gibt es das Konto schon, dann bitte anmelden."
+                                         : describe(a);
+            }, {server, user, "", m_hooks.device}, password);
+    }
+
+    void CloudSync::changePassword(const std::string& old, const std::string& fresh)
+    {
+        if (!m_account || m_login.valid() || !m_hooks.http)
+            return;
+        if (length(fresh) < 10)
         {
-            m_error = "Diese Adresse geht nicht. Sie sieht etwa so aus: https://cloud.example.de";
+            m_error = "Das neue Passwort braucht mindestens 10 Zeichen.";
             return;
         }
-        if (m_login.valid() || !m_hooks.http)
-            return;
-        m_error.clear();
-        m_loginShared = std::make_shared<Shared>();
-        m_login = std::async(std::launch::async, [server, hooks = m_hooks, shared = m_loginShared]() -> Login
+        if (m_token.empty())
+            m_token = m_hooks.loadSecret(m_account->key()).value_or("");
+        login([=, http = m_hooks.http, account = *m_account, token = m_token](const std::atomic<bool>& cancel) -> std::string
         {
-            const std::pair<std::string, std::string> agent{"User-Agent", hooks.device};
-            const auto broken = [](const std::string& why) { return Login{{}, "", why}; };
-            // Unsere eigene App auf dem Server: Der Schlüssel gilt dann nur für ihren Bereich.
-            const std::string own = server + cloud::kAppPath + "/api/";
-            const HttpAnswer info = hooks.http({"GET", own + "info", {agent}}, shared->cancel);
-            if (info.status == 0 || info.status >= 500)
-                return broken(describe(info));
-            if (const auto i = parse(info.body); info.status == 200 && i && text(*i, "app") == "fett")
-            {
-                const std::pair<std::string, std::string> form{"Content-Type", "application/x-www-form-urlencoded"};
-                const HttpAnswer first = hooks.http({"POST", own + "anmelden", {agent, form}, "name=" + urlPart(hooks.device)}, shared->cancel);
-                const auto j = parse(first.body);
-                if (first.status != 200 || !j)
-                    return broken(first.status == 429 ? "Zu viele Versuche. Bitte in ein paar Minuten noch einmal verbinden." : describe(first));
-                const std::string login = text(*j, "login"), token = text(*j, "token");
-                if (serverAddress(login).empty() || hostOf(login) != hostOf(server))
-                    return broken("Nextcloud nennt für die Anmeldung einen anderen Server, deshalb abgebrochen.");
-                {
-                    std::lock_guard lock(shared->mutex);
-                    shared->url = login;
-                }
-                for (int i = 0; i < 20 * 30; ++i) // 20 Minuten
-                {
-                    for (int k = 0; k < 20 && !shared->cancel; ++k)
-                        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                    if (shared->cancel)
-                        return broken("");
-                    const HttpAnswer a = hooks.http({"POST", own + "abholen", {agent, form}, "token=" + urlPart(token)}, shared->cancel);
-                    if (a.status != 200)
-                        continue; // noch nicht bestätigt
-                    const auto r = parse(a.body);
-                    const std::string user = r ? text(*r, "nutzer") : "", key = r ? text(*r, "schluessel") : "";
-                    if (user.empty() || key.empty())
-                        return broken("Die Antwort von Nextcloud war nicht lesbar.");
-                    Login done{{server, user, user, true}, key, ""};
-                    if (!hooks.saveSecret(done.account.key(), done.password))
-                        return broken("Der Zugang konnte nicht im Schlüsselbund gespeichert werden.");
-                    return done;
-                }
-                return broken("Die Anmeldung wurde nicht bestätigt.");
-            }
-
-            const HttpAnswer first = hooks.http({"POST", server + "/index.php/login/v2", {agent}}, shared->cancel);
-            const auto j = parse(first.body);
-            if (first.status != 200 || !j || !j->is_object())
-                return broken(first.status == 0 || (first.status >= 300 && first.status < 400) ? describe(first)
-                                                                                               : "Unter dieser Adresse antwortet keine Nextcloud.");
-            const std::string login = text(*j, "login");
-            const ordered poll = j->contains("poll") ? (*j)["poll"] : ordered::object();
-            const std::string token = text(poll, "token"), endpoint = text(poll, "endpoint");
-            // Anmeldung und Abfrage müssen beim selben Server bleiben
-            for (const std::string& url : {login, endpoint})
-                if (serverAddress(url).empty() || hostOf(url) != hostOf(server))
-                    return broken("Nextcloud nennt für die Anmeldung einen anderen Server, deshalb abgebrochen.");
-            {
-                std::lock_guard lock(shared->mutex);
-                shared->url = login;
-            }
-            for (int i = 0; i < 20 * 30; ++i) // so lange gilt die Anmeldung, 20 Minuten
-            {
-                for (int k = 0; k < 20 && !shared->cancel; ++k)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
-                if (shared->cancel)
-                    return broken("");
-                const HttpAnswer a = hooks.http({"POST", endpoint, {agent, {"Content-Type", "application/x-www-form-urlencoded"}},
-                                                 "token=" + urlPart(token)}, shared->cancel);
-                if (a.status != 200)
-                    continue; // 404: noch nicht bestätigt
-                const auto r = parse(a.body);
-                if (!r || !r->is_object())
-                    return broken("Die Antwort von Nextcloud war nicht lesbar.");
-                Login done{{server, "", text(*r, "loginName")}, text(*r, "appPassword"), ""};
-                // Der Anmeldename kann eine E-Mail-Adresse sein, im Pfad steht aber die Kennung.
-                const HttpAnswer who = hooks.http({"GET", server + "/ocs/v2.php/cloud/user?format=json", {agent, {"OCS-APIRequest", "true"}}, "",
-                                                   done.account.login, done.password}, shared->cancel);
-                const auto u = parse(who.body);
-                try
-                {
-                    if (u)
-                        done.account.user = u->at("ocs").at("data").at("id").get<std::string>();
-                }
-                catch (const std::exception&)
-                {
-                }
-                if (done.account.user.empty() || done.password.empty())
-                    return broken(who.status == 200 ? "Nextcloud hat keine Kennung genannt." : describe(who));
-                if (!hooks.saveSecret(done.account.key(), done.password))
-                    return broken("Der Zugang konnte nicht im Schlüsselbund gespeichert werden.");
-                return done;
-            }
-            return broken("Die Anmeldung wurde nicht bestätigt.");
-        });
+            const HttpAnswer a = sendJson(http, "PATCH", account.server + kUsers + "records/" + account.id,
+                                          {{"oldPassword", old}, {"password", fresh}, {"passwordConfirm", fresh}}, cancel, token);
+            return a.status == 200 ? "" : a.status == 400 ? "Das alte Passwort stimmt nicht. Es gilt weiter." : describe(a);
+        }, *m_account, fresh);
     }
 
     void CloudSync::cancelLogin()
@@ -973,31 +913,20 @@ namespace fett
             m_work.wait();
         m_work = {};
         m_done.reset();
-        if (m_account->ownApp && m_hooks.http) // den Schlüssel auch auf dem Server ungültig machen
-        {
-            if (m_password.empty())
-                m_password = m_hooks.loadSecret(m_account->key()).value_or("");
-            m_leaveShared = std::make_shared<Shared>();
-            m_leave = std::async(std::launch::async, [http = m_hooks.http, account = *m_account, key = m_password, shared = m_leaveShared]
-            {
-                const HttpAnswer a = http({"DELETE", account.server + cloud::kAppPath + "/api/schluessel", {{"X-Fett-Key", key}}}, shared->cancel);
-                if (a.status != 200 && a.status != 401)
-                    logLine("Nextcloud: Schlüssel konnte dort nicht entfernt werden, bitte auf der Seite von Fett trennen");
-            });
-        }
         m_hooks.removeSecret(m_account->key());
         m_account.reset();
-        m_password.clear();
+        m_token.clear();
         m_error.clear();
         m_state = {};
-        m_last = 0;
+        m_memory.reset();
+        m_last = m_renewed = 0;
         m_denied = false;
         std::error_code ec;
         const fs::path folder = syncFolder(m_store.path());
         fs::remove(folder / "konto.json", ec);
         for (int v = 1; v <= dataVersion(); ++v)
             fs::remove(stateFolder(m_store.path(), v) / "stand.json", ec); // der gemeinsame Stand gilt nur für diesen Server
-        logLine("Nextcloud: getrennt");
+        logLine("Abgleich: getrennt");
     }
 
     void CloudSync::touch()
@@ -1015,25 +944,37 @@ namespace fett
 
     void CloudSync::start()
     {
-        SyncJob job{*m_account, m_password, m_store.path(), m_store.texts(), false, m_state};
+        SyncJob job{*m_account, m_token, m_store.path(), m_store.texts(), false, m_state, m_memory};
         job.fresh = m_state.base.empty() && m_store.ownFoods().empty() &&
                     std::all_of(m_store.allDays().begin(), m_store.allDays().end(), [](const auto& d)
                     { return d.second.entries.empty() && d.second.weighings.empty() && d.second.bellies.empty() && d.second.sports.empty() && d.second.setsDone.empty(); });
         m_sentLocal = job.local;
         m_dirty = false;
         m_workShared = std::make_shared<Shared>();
-        m_work = std::async(std::launch::async, [job = std::move(job), hooks = m_hooks, shared = m_workShared]() mutable -> Work
+        const bool renew = unixNow() - m_renewed > 86400; // einmal am Tag und nach jedem Start
+        m_work = std::async(std::launch::async, [job = std::move(job), hooks = m_hooks, shared = m_workShared, renew]() mutable -> Work
         {
-            if (job.password.empty())
-                job.password = hooks.loadSecret(job.account.key()).value_or("");
-            if (job.password.empty())
+            if (job.token.empty())
+                job.token = hooks.loadSecret(job.account.key()).value_or("");
+            if (job.token.empty())
             {
                 SyncDone d;
                 d.denied = true;
-                d.error = "Der Zugang liegt nicht im Schlüsselbund oder wurde nicht freigegeben. Bitte neu verbinden.";
+                d.error = "Der Zugang ist auf diesem Gerät nicht lesbar. Bitte trennen und neu anmelden.";
                 return {d, ""};
             }
-            return {syncOnce(job, hooks.http, shared->cancel), job.password};
+            bool renewed = false;
+            if (renew)
+            {
+                const HttpAnswer a = sendJson(hooks.http, "POST", job.account.server + kUsers + "auth-refresh", ordered::object(), shared->cancel, job.token);
+                const auto j = parse(a.body);
+                if (const std::string token = a.status == 200 && j && j->is_object() ? text(*j, "token") : ""; !token.empty())
+                {
+                    job.token = token;
+                    renewed = hooks.saveSecret(job.account.key(), token);
+                }
+            }
+            return {syncOnce(job, hooks.http, shared->cancel), job.token, renewed};
         });
     }
 
@@ -1080,7 +1021,7 @@ namespace fett
         if (!saveState(m_store.path(), m_state))
             m_error = "Der Stand des Abgleichs konnte nicht gespeichert werden.";
         if (done.sent || done.received || done.pictures)
-            logLine(std::format("Nextcloud: abgeglichen, {} Dateien geschickt, {} geholt{}", done.sent, done.received, done.pictures ? ", neue Bilder" : ""));
+            logLine(std::format("Abgleich: {} Tabellen geschickt, {} geholt{}", done.sent, done.received, done.pictures ? ", neue Bilder" : ""));
         m_last = unixNow();
         return !changed.empty() || done.pictures;
     }
@@ -1090,30 +1031,24 @@ namespace fett
         const auto ready = [](const auto& f) { return f.valid() && f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
         if (m_login.valid())
         {
-            std::string url;
-            {
-                std::lock_guard lock(m_loginShared->mutex);
-                url.swap(m_loginShared->url);
-            }
-            if (!url.empty())
-                m_hooks.openBrowser(url);
             if (ready(m_login))
             {
                 const Login r = m_login.get();
                 m_error = r.error;
-                if (r.error.empty() && !r.password.empty())
+                if (r.error.empty() && !r.token.empty())
                 {
-                    if (m_account)
+                    if (m_account && (m_account->server != r.account.server || m_account->id != r.account.id))
                         disconnect();
-                    if (!m_hooks.saveSecret(r.account.key(), r.password) ||
+                    if (!m_hooks.saveSecret(r.account.key(), r.token) ||
                         !writeFile(syncFolder(m_store.path()) / "konto.json",
-                                   dump({{"adresse", r.account.server}, {"kennung", r.account.user}, {"anmeldename", r.account.login}, {"eigene_app", r.account.ownApp}})))
+                                   dump({{"art", "pocketbase"}, {"adresse", r.account.server}, {"anmeldename", r.account.login}, {"konto", r.account.id}})))
                         m_error = "Der Zugang konnte nicht gespeichert werden.";
                     m_account = r.account;
-                    m_password = r.password;
+                    m_token = r.token;
+                    m_renewed = unixNow();
                     m_denied = false;
                     m_next = 0;
-                    logLine("Nextcloud: verbunden mit " + hostOf(r.account.server));
+                    logLine("Abgleich: verbunden mit " + hostOf(r.account.server));
                 }
             }
         }
@@ -1122,21 +1057,24 @@ namespace fett
         if (ready(m_work))
         {
             Work w = m_work.get();
+            m_memory = w.done.memory;
+            if (w.renewed)
+                m_renewed = unixNow();
             m_next = unixNow() + kEvery;
             if (w.done.ok)
             {
-                m_password = w.password;
+                m_token = w.token;
                 m_error = w.done.error;
                 m_done = std::move(w.done);
             }
             else
             {
                 if (m_error != w.done.error)
-                    logLine("Nextcloud: " + w.done.error);
+                    logLine("Abgleich: " + w.done.error);
                 m_error = w.done.error;
                 m_dirty = true;
                 if ((m_denied = w.done.denied))
-                    m_password.clear();
+                    m_token.clear();
             }
         }
         if (m_done)

@@ -1,6 +1,6 @@
 #pragma once
 
-namespace fett
+namespace tagwerk
 {
     void applyStyle(); // Farben und Abstände, auf allen Systemen gleich
 }

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace fett
+namespace tagwerk
 {
     std::vector<std::uint8_t> Platform::encodeFrame(const Frame& frame, int maxSide)
     {
@@ -27,12 +27,11 @@ namespace fett
         return encodeJpeg(square, 400);
     }
 
-    CloudHooks cloudHooks(const std::shared_ptr<Platform>& platform)
+    CloudHooks cloudHooks(const std::shared_ptr<Platform>& platform, const std::string& device)
     {
         CloudHooks h;
         h.http = platform->http();
-        h.device = platform->device();
-        h.openBrowser = [platform](const std::string& url) { platform->openBrowser(url); };
+        h.device = device;
         h.saveSecret = [platform](const std::string& key, const std::string& secret) { return platform->saveSecret(key, secret); };
         h.loadSecret = [platform](const std::string& key) { return platform->loadSecret(key); };
         h.removeSecret = [platform](const std::string& key) { platform->removeSecret(key); };

@@ -6,7 +6,7 @@
 #include <nlohmann/json.hpp>
 
 // Je Version eine Datei mit dem Schritt von der Version davor
-namespace fett::versions
+namespace tagwerk::versions
 {
     using Json = nlohmann::ordered_json;
     using Documents = std::map<std::string, Json>; // Dateiname -> Inhalt

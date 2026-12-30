@@ -7,7 +7,7 @@
 #include <fstream>
 #include <iterator>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {
@@ -93,7 +93,7 @@ namespace fett::provider
             const std::string& pem = certificates();
             curl_blob trusted{const_cast<char*>(pem.data()), pem.size(), CURL_BLOB_NOCOPY};
             curl_easy_setopt(c, CURLOPT_CAINFO_BLOB, &trusted);
-            curl_easy_setopt(c, CURLOPT_USERAGENT, "Fett");
+            curl_easy_setopt(c, CURLOPT_USERAGENT, "Tagwerk");
             curl_slist* headers = curl_slist_append(nullptr, "Expect:");
             if (std::none_of(r.headers.begin(), r.headers.end(), [](const auto& h) { return h.first == "Content-Type"; }))
                 headers = curl_slist_append(headers, "Content-Type:"); // sonst behauptet curl, es sei ein Formular

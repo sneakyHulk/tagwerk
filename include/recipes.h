@@ -4,7 +4,7 @@
 
 #include <set>
 
-namespace fett
+namespace tagwerk
 {
     // Knoten im Ablaufdiagramm: eine Zutat oder ein Arbeitsschritt
     struct FlowNode

@@ -20,7 +20,7 @@
 #include <tuple>
 #include <span>
 
-namespace fett
+namespace tagwerk
 {
     struct Fonts
     {
@@ -417,7 +417,9 @@ namespace fett
         SessionRun m_run; // läuft nach Plan durch
         Date m_runDay{};  // Tag, an dem es angefangen hat
         std::unique_ptr<CloudSync> m_cloud; // leer: gibt es hier nicht
-        std::string m_cloudAddress;
+        std::string m_cloudAddress = "tagwerk.heyn.dev", m_cloudName, m_cloudCode;
+        std::array<char, 128> m_cloudPassword{}, m_cloudFresh{}; // nur bis zum Absenden
+        bool m_cloudCreate = false;
         std::function<void(Sound)> m_play; // leer: ohne Ton
         std::tuple<SessionRun::Phase, bool, size_t> m_heard; // Phase, rechte Seite und Verlauf beim letzten Ton
         long long m_counted = 0; // zuletzt angezählte Sekunde

@@ -28,7 +28,7 @@
 
 namespace
 {
-    using namespace fett;
+    using namespace tagwerk;
 
     struct Screen
     {
@@ -241,10 +241,10 @@ namespace
     void waitForDebugger()
     {
         char value[PROP_VALUE_MAX] = "";
-        __system_property_get("debug.fett.warten", value);
+        __system_property_get("debug.tagwerk.warten", value);
         if (std::string(value) != "1")
             return;
-        __android_log_write(ANDROID_LOG_INFO, "fett", "Warte auf den Debugger");
+        __android_log_write(ANDROID_LOG_INFO, "tagwerk", "Warte auf den Debugger");
         for (int i = 0; i < 300; ++i) // höchstens 30 Sekunden
         {
             std::ifstream status("/proc/self/status");
@@ -257,16 +257,16 @@ namespace
 }
 
 // Android ruft das im Haupt-Thread auf, bevor die App ihren eigenen Thread bekommt (native_app_glue).
-extern "C" void fett_glue_onCreate(ANativeActivity* activity, void* state, size_t size);
+extern "C" void tagwerk_glue_onCreate(ANativeActivity* activity, void* state, size_t size);
 extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActivity* activity, void* state, size_t size)
 {
-    fett::android::openKeyboardField(activity);
-    fett_glue_onCreate(activity, state, size);
+    tagwerk::android::openKeyboardField(activity);
+    tagwerk_glue_onCreate(activity, state, size);
 }
 
 void android_main(android_app* app)
 {
-    fett::android::activity = app->activity;
+    tagwerk::android::activity = app->activity;
     waitForDebugger();
     const std::string folder = std::string(app->activity->internalDataPath) + "/data";
     openLog(folder + "/log/log.txt");
@@ -296,7 +296,7 @@ void android_main(android_app* app)
         store.save(true);
         const auto platform = createPlatform();
         Ui ui(store, fonts, message, platform, uploadFrame);
-        ui.useCloud(cloudHooks(platform));
+        ui.useCloud(cloudHooks(platform, "Android"));
         ui.onSound([platform](Sound sound) { platform->playSound(sound); });
 
         bool drawing = false, awake = false;

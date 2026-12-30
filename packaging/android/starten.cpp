@@ -23,7 +23,7 @@
 namespace
 {
     namespace fs = std::filesystem;
-    const std::string kSdk = ANDROID_SDK, kApp = "local.fett", kPort = "5039", kInner = "5040";
+    const std::string kSdk = ANDROID_SDK, kApp = "local.tagwerk", kPort = "5039", kInner = "5040";
     const std::string kAdb = kSdk + "/platform-tools/adb";
     std::string g_device;                        // Kennung des Geräts
     volatile std::sig_atomic_t g_stop = 0;
@@ -140,7 +140,7 @@ namespace
         }
         say("Emulator startet ...");
         const int log = open(ANDROID_ZIEL "/emulator.txt", O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-        const bool hidden = std::getenv("FETT_OHNE_FENSTER") != nullptr; // für Tests
+        const bool hidden = std::getenv("TAGWERK_OHNE_FENSTER") != nullptr; // für Tests
         std::vector<std::string> command{kSdk + "/emulator/emulator", "-avd", avd, "-no-boot-anim"};
         // Das Umstellen der Sprache startet Android noch einmal neu, deshalb nur beim ersten Mal
         const fs::path german = home / (avd + ".avd") / "sprache-eingestellt";
@@ -261,10 +261,10 @@ namespace
             if (f.path().filename() == "lldb-server" && f.path().parent_path().filename() == "aarch64")
                 server = f.path();
         int code = 0;
-        adb({"push", server, "/data/local/tmp/fett-lldb-server"}, &code);
+        adb({"push", server, "/data/local/tmp/tagwerk-lldb-server"}, &code);
         if (server.empty() || code != 0)
             fail("Der Debugger lässt sich nicht aufs Gerät kopieren.");
-        shell("run-as " + kApp + " sh -c 'cp /data/local/tmp/fett-lldb-server lldb-server && chmod 700 lldb-server'", &code);
+        shell("run-as " + kApp + " sh -c 'cp /data/local/tmp/tagwerk-lldb-server lldb-server && chmod 700 lldb-server'", &code);
         if (code != 0)
             fail("Der Debugger darf nicht in die App.");
         adb({"forward", "tcp:" + kInner, "tcp:" + kPort});
@@ -320,14 +320,14 @@ int main(int argc, char** argv)
     std::string installed;
     for (int i = 0; i < 60 && !g_stop; ++i, sleep(1))
     {
-        installed = adb({"install", "-r", ANDROID_ZIEL "/fett.apk"}, &code);
+        installed = adb({"install", "-r", ANDROID_ZIEL "/tagwerk.apk"}, &code);
         if (code == 0 || installed.find("still booting") == std::string::npos)
             break;
     }
     if (code != 0)
         fail("Installieren hat nicht geklappt:\n" + installed);
     shell("am force-stop " + kApp);
-    shell(std::string("setprop debug.fett.warten ") + (debug ? "1" : "0"));
+    shell(std::string("setprop debug.tagwerk.warten ") + (debug ? "1" : "0"));
     const std::string started = shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; am start -n " + kApp + "/android.app.NativeActivity", &code);
     std::string pid;
     for (int i = 0; i < 50 && pid.empty(); ++i, usleep(100'000))
@@ -338,12 +338,12 @@ int main(int argc, char** argv)
     if (debug)
     {
         prepareDebugger(pid);
-        shell("setprop debug.fett.warten 0"); // gilt nur für diesen Start
+        shell("setprop debug.tagwerk.warten 0"); // gilt nur für diesen Start
         say("Die App wartet auf den Debugger.");
         return 0;
     }
     say("Die App läuft. Hier steht, was sie meldet:");
-    const pid_t log = begin(adbCommand({"logcat", "--pid=" + pid, "-v", "time", "fett:V", "DEBUG:V", "libc:F", "*:E"}), -1);
+    const pid_t log = begin(adbCommand({"logcat", "--pid=" + pid, "-v", "time", "tagwerk:V", "DEBUG:V", "libc:F", "*:E"}), -1);
     while (!g_stop && shell("pidof " + kApp) == pid)
         sleep(1);
     if (g_stop)

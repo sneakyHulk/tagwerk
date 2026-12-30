@@ -9,7 +9,7 @@
 #include <vector>
 
 // Plan, Lebensmittel, Tagebuch und Auswertung. Ohne Oberfläche, damit es testbar bleibt.
-namespace fett
+namespace tagwerk
 {
     using Date = std::chrono::sys_days;
     using std::chrono::days;

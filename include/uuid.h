@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace fett
+namespace tagwerk
 {
     std::string newUuid(); // zufällig (Version 4), für alles, was neu angelegt wird
     // Aus dem Text berechnet (Version 5): Gleicher Text ergibt auf jedem Gerät dieselbe UUID.

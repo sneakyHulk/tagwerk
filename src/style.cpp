@@ -2,7 +2,7 @@
 
 #include <imgui.h>
 
-namespace fett
+namespace tagwerk
 {
     void applyStyle()
     {

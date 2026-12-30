@@ -9,7 +9,7 @@
 #include <format>
 #include <mutex>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     namespace
     {
@@ -92,9 +92,9 @@ namespace fett::provider
         CFAbsoluteTime lastScan = 0;
         AVCaptureSession* session = nil;
         id delegate = nil;
-        dispatch_queue_t sessionQueue = dispatch_queue_create("fett.kamera", DISPATCH_QUEUE_SERIAL);
-        dispatch_queue_t frameQueue = dispatch_queue_create("fett.bilder", DISPATCH_QUEUE_SERIAL);
-        dispatch_queue_t visionQueue = dispatch_queue_create("fett.erkennung", DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_t sessionQueue = dispatch_queue_create("tagwerk.kamera", DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_t frameQueue = dispatch_queue_create("tagwerk.bilder", DISPATCH_QUEUE_SERIAL);
+        dispatch_queue_t visionQueue = dispatch_queue_create("tagwerk.erkennung", DISPATCH_QUEUE_SERIAL);
 
         // self bewusst als Kopie: Blöcke halten C++-Referenzen nicht am Leben, sie würden später ins Leere zeigen.
         void onFrame(CVPixelBufferRef pixels, std::shared_ptr<Impl> self, int gen);
@@ -102,13 +102,13 @@ namespace fett::provider
     };
 }
 
-@interface FettKameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
+@interface TagwerkKameraDelegate : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
 {
 @public
     std::function<void(CVPixelBufferRef)> onFrame;
 }
 @end
-@implementation FettKameraDelegate
+@implementation TagwerkKameraDelegate
 - (void)captureOutput:(AVCaptureOutput*)output
     didOutputSampleBuffer:(CMSampleBufferRef)sample
            fromConnection:(AVCaptureConnection*)connection
@@ -118,7 +118,7 @@ namespace fett::provider
 }
 @end
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     void MacCamera::Impl::onFrame(CVPixelBufferRef pixels, std::shared_ptr<Impl> self, int gen)
     {
@@ -206,7 +206,7 @@ namespace fett::provider
           if (![s canAddOutput:output])
               return fail();
           [s addOutput:output];
-          FettKameraDelegate* d = [FettKameraDelegate new];
+          TagwerkKameraDelegate* d = [TagwerkKameraDelegate new];
           std::weak_ptr<Impl> weak = self;
           d->onFrame = [weak, gen](CVPixelBufferRef p)
           {

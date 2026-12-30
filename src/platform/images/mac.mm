@@ -3,7 +3,7 @@
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 
-namespace fett::provider
+namespace tagwerk::provider
 {
     Frame decodeImage(const std::vector<std::uint8_t>& bytes, int maxSide)
     {

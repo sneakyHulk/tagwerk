@@ -7,7 +7,6 @@
 #include <functional>
 #include <future>
 #include <memory>
-#include <mutex>
 #include <map>
 #include <optional>
 #include <set>
@@ -15,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace fett
+namespace tagwerk
 {
     // ---- Zusammenführen, ohne Netzwerk
 
@@ -26,17 +25,21 @@ namespace fett
                                          const std::string& mine, const std::string& theirs);
     bool sameJson(const std::string& a, const std::string& b);
 
-    // ---- WebDAV
+    // ---- Server
 
-    std::map<std::string, std::string> readListing(const std::string& xml, std::set<std::string>* folders = nullptr); // Dateiname -> ETag
     std::string urlPart(const std::string& text);                          // für die Adresse kodiert
-    // "cloud.example.de/index.php/apps/files" -> "https://cloud.example.de". Leer: ungültig oder unverschlüsselt.
+    // "tagwerk.example.de/" -> "https://tagwerk.example.de". Leer: ungültig oder unverschlüsselt.
     std::string serverAddress(const std::string& typed);
+
+    namespace cloud
+    {
+        struct Memory;
+    }
 
     struct CloudAccount
     {
-        std::string server, user, login; // user: Kennung im Pfad, login: Name zum Anmelden
-        bool ownApp = false; // über unsere Nextcloud-App, dann ist das Passwort ein Schlüssel nur für ihren Bereich
+        std::string server, login, id; // login: E-Mail, id: Kennung des Kontos
+        std::string device = "";       // steht in der Historie dabei
         std::string key() const { return login + "@" + server; }
     };
 
@@ -55,11 +58,12 @@ namespace fett
     struct SyncJob
     {
         CloudAccount account;
-        std::string password;
+        std::string token;
         std::string folder; // Datenordner
         std::map<std::string, std::string> local;
         bool fresh = false; // hier ist noch nichts eingetragen, dann gilt der Server
         SyncState state;
+        std::shared_ptr<cloud::Memory> memory = {}; // was vom letzten Mal noch bekannt ist, leer: alles holen
     };
     struct SyncDone
     {
@@ -69,6 +73,7 @@ namespace fett
         std::set<std::string> synced;      // diese Dateien sind wirklich abgeglichen
         int sent = 0, received = 0;        // Dateien
         bool pictures = false;             // neue Bilder geladen
+        std::shared_ptr<cloud::Memory> memory = {};
     };
     SyncDone syncOnce(const SyncJob& job, const Http& http, const std::atomic<bool>& cancel);
 
@@ -77,11 +82,10 @@ namespace fett
     struct CloudHooks
     {
         Http http;
-        std::function<void(const std::string& url)> openBrowser;
         std::function<bool(const std::string& key, const std::string& secret)> saveSecret; // Schlüsselbund
         std::function<std::optional<std::string>(const std::string& key)> loadSecret;
         std::function<void(const std::string& key)> removeSecret;
-        std::string device = "Fett"; // so heißt die App in den Nextcloud-Einstellungen
+        std::string device = "Tagwerk";
     };
 
     class CloudSync
@@ -92,7 +96,11 @@ namespace fett
         CloudSync(const CloudSync&) = delete;
         CloudSync& operator=(const CloudSync&) = delete;
 
-        void connect(const std::string& address); // öffnet die Anmeldung von Nextcloud im Browser
+        void connect(const std::string& address, const std::string& mail, const std::string& password);
+        // Legt vorher ein Konto an. code: Einladungscode, den der Server verlangt
+        void create(const std::string& address, const std::string& mail, const std::string& password, const std::string& code);
+        // Danach müssen sich alle anderen Geräte neu anmelden
+        void changePassword(const std::string& old, const std::string& fresh);
         void cancelLogin();
         void disconnect();
         void touch(); // hier hat sich etwas geändert
@@ -113,34 +121,34 @@ namespace fett
         struct Login
         {
             CloudAccount account;
-            std::string password, error;
+            std::string token, error;
         };
         struct Shared
         {
             std::atomic<bool> cancel = false;
-            std::mutex mutex;
-            std::string url; // im Browser zu öffnen
         };
         struct Work
         {
             SyncDone done;
-            std::string password;
+            std::string token;
+            bool renewed = false;
         };
         void start();
+        void login(std::function<std::string(const std::atomic<bool>&)> before, CloudAccount account, std::string password);
         bool apply();
 
         Store& m_store;
         CloudHooks m_hooks;
         std::optional<CloudAccount> m_account;
         SyncState m_state;
-        std::string m_password, m_error;
-        std::shared_ptr<Shared> m_loginShared, m_workShared, m_leaveShared;
+        std::shared_ptr<cloud::Memory> m_memory;
+        std::string m_token, m_error;
+        std::shared_ptr<Shared> m_loginShared, m_workShared;
         std::future<Login> m_login;
         std::future<Work> m_work;
-        std::future<void> m_leave; // Abmelden beim Server
         std::map<std::string, std::string> m_sentLocal; // Stand, mit dem der laufende Abgleich begonnen hat
         std::optional<SyncDone> m_done;
-        long long m_last = 0, m_next = 0; // Unix-Zeit
+        long long m_last = 0, m_next = 0, m_renewed = 0; // Unix-Zeit
         bool m_dirty = false, m_denied = false;
     };
 }

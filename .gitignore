@@ -3,3 +3,5 @@
 /vcpkg_installed/
 # persönliche Daten
 /data/
+# Passwörter des Servers
+/packaging/server/.env

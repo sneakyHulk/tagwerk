@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace fett
+namespace tagwerk
 {
     // Alles, was vom Betriebssystem abhängt. Der Rest der App ist überall derselbe Code.
     //
@@ -22,9 +22,7 @@ namespace fett
     public:
         virtual ~Platform() = default;
 
-        virtual std::string device() const { return "Fett"; } // so heißt die App in den Nextcloud-Einstellungen
         virtual Http http() { return {}; }                     // leer: kein Netzwerk
-        virtual void openBrowser(const std::string& /*url*/) {}
 
         // Passwörter im sicheren Speicher des Systems
         virtual bool saveSecret(const std::string& /*key*/, const std::string& /*secret*/) { return false; }
@@ -49,5 +47,5 @@ namespace fett
     // Die Factory für das System, für das gebaut wurde
     std::shared_ptr<Platform> createPlatform();
 
-    CloudHooks cloudHooks(const std::shared_ptr<Platform>& platform); // was der Abgleich vom System braucht
+    CloudHooks cloudHooks(const std::shared_ptr<Platform>& platform, const std::string& device); // was der Abgleich vom System braucht
 }

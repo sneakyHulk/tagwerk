@@ -10,7 +10,7 @@ if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
     endforeach()
 endif()
 
-project(fett LANGUAGES CXX)
+project(tagwerk LANGUAGES CXX)
 
 # Die Toolchain wirkt nur beim ersten Konfigurieren eines Build-Ordners.
 if(NOT DEFINED VCPKG_TARGET_TRIPLET)
@@ -31,7 +31,7 @@ if(NOT ANDROID)
 endif()
 find_package(ZLIB REQUIRED)
 
-add_library(fettkern STATIC
+add_library(tagwerk_kern STATIC
     src/core.cpp include/core.h
     src/recipes.cpp include/recipes.h
     src/scan.cpp include/scan.h
@@ -42,28 +42,28 @@ add_library(fettkern STATIC
     src/nutrition.cpp include/nutrition.h
     src/pictures.cpp include/pictures.h
     src/sync.cpp include/sync.h include/http.h
-    src/cloud/cloud.cpp src/cloud/cloud.h src/cloud/webdav.cpp src/cloud/fettapp.cpp
+    src/cloud/cloud.cpp src/cloud/cloud.h src/cloud/pocketbase.cpp src/entries.h
     src/zip.cpp include/zip.h
     src/uuid.cpp include/uuid.h
     src/versions/versions.cpp src/versions/v2.cpp src/versions/steps.h include/versions.h
     src/download.cpp include/download.h
     src/platform.cpp include/platform.h include/camera.h include/sound.h)
-target_include_directories(fettkern PUBLIC include)
-target_link_libraries(fettkern PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB)
+target_include_directories(tagwerk_kern PUBLIC include)
+target_link_libraries(tagwerk_kern PRIVATE nlohmann_json::nlohmann_json ZLIB::ZLIB)
 if(ANDROID)
-    target_link_libraries(fettkern PRIVATE log)
+    target_link_libraries(tagwerk_kern PRIVATE log)
 endif()
-target_compile_options(fettkern PRIVATE -Wall -Wextra)
+target_compile_options(tagwerk_kern PRIVATE -Wall -Wextra)
 
 # Was vom System abhängt, liegt in src/platform: ein Ordner je Aufgabe, darin eine Datei je System.
-if(DEFINED FETT_PLATFORM)
-    message(STATUS "Plattform: ${FETT_PLATFORM}") # von Hand gewählt, zum Beispiel none zum Testen
+if(DEFINED TAGWERK_PLATFORM)
+    message(STATUS "Plattform: ${TAGWERK_PLATFORM}") # von Hand gewählt, zum Beispiel none zum Testen
 elseif(APPLE)
-    set(FETT_PLATFORM mac)
+    set(TAGWERK_PLATFORM mac)
 elseif(ANDROID)
-    set(FETT_PLATFORM android)
+    set(TAGWERK_PLATFORM android)
 else()
-    set(FETT_PLATFORM none)
+    set(TAGWERK_PLATFORM none)
 endif()
 include(src/platform/providers.cmake)
 
@@ -76,21 +76,20 @@ set(APP_SOURCES
 
 if(ANDROID)
     # Android lädt die App als Bibliothek. Fenster und Finger: main_android.cpp
-    add_library(fett SHARED main_android.cpp src/touch.cpp include/touch.h ${APP_SOURCES})
-    target_link_libraries(fett PRIVATE fettkern imgui::imgui ${PLATFORM_LIBRARIES})
+    add_library(tagwerk SHARED main_android.cpp src/touch.cpp include/touch.h ${APP_SOURCES})
+    target_link_libraries(tagwerk PRIVATE tagwerk_kern imgui::imgui ${PLATFORM_LIBRARIES})
 else()
-    add_executable(fett main.cpp ${APP_SOURCES})
-    target_link_libraries(fett PRIVATE fettkern imgui::imgui glfw OpenGL::GL ${PLATFORM_LIBRARIES})
-    target_compile_definitions(fett PRIVATE GL_SILENCE_DEPRECATION FETT_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
+    add_executable(tagwerk main.cpp ${APP_SOURCES})
+    target_link_libraries(tagwerk PRIVATE tagwerk_kern imgui::imgui glfw OpenGL::GL ${PLATFORM_LIBRARIES})
+    target_compile_definitions(tagwerk PRIVATE GL_SILENCE_DEPRECATION TAGWERK_DATA_DIR="${CMAKE_SOURCE_DIR}/data")
 endif()
-target_compile_options(fett PRIVATE -Wall -Wextra)
+target_compile_options(tagwerk PRIVATE -Wall -Wextra)
 if(APPLE)
     include(packaging/mac/mac.cmake)
     include(packaging/android/android.cmake)
-    include(packaging/nextcloud/nextcloud.cmake)
 endif()
 
 enable_testing()
-add_executable(fett_test src/test.cpp)
-target_link_libraries(fett_test PRIVATE fettkern)
-add_test(NAME kern COMMAND fett_test)
+add_executable(tagwerk_test src/test.cpp)
+target_link_libraries(tagwerk_test PRIVATE tagwerk_kern nlohmann_json::nlohmann_json)
+add_test(NAME kern COMMAND tagwerk_test)

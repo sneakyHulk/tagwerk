@@ -5,7 +5,7 @@
 // Ein Ordner je Aufgabe, darin eine Datei je System: camera/mac.mm, camera/android.cpp ...
 // Fehlt die Datei für ein System, nimmt CMake none.cpp aus demselben Ordner.
 // Was die Funktionen tun sollen, steht bei Platform in platform.h.
-namespace fett::provider
+namespace tagwerk::provider
 {
     // camera/
     std::unique_ptr<Camera> camera();
@@ -25,8 +25,4 @@ namespace fett::provider
 
     // sound/
     bool playSound(Sound sound);
-
-    // system/
-    std::string device();
-    void openBrowser(const std::string& url);
 }

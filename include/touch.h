@@ -6,7 +6,7 @@
 
 struct ImGuiWindow;
 
-namespace fett
+namespace tagwerk
 {
     // Bedienung mit dem Finger. ImGui kennt nur die Maus: Tippen wird zum Klick, Wischen scrollt,
     // Ziehen zur Seite oder nach langem Drücken bewegt Regler und Zeitstrahl.

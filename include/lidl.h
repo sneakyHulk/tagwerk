@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace fett
+namespace tagwerk
 {
     // Artikelnummern von Lidl. Deutschland und die Schweiz benutzen dieselben Nummern, beide Quellen ergänzen sich:
     // Schweiz: Ein Verzeichnis nennt zu jeder Nummer die Produktseite, dort stehen Name, Bild, Gewicht und manchmal

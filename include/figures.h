@@ -2,7 +2,7 @@
 
 #include <imgui.h>
 
-namespace fett
+namespace tagwerk
 {
     // Zeichnet die Übung mit dem Index aus exercises() animiert an die aktuelle Cursorposition.
     void drawExercise(int index, double seconds, float width, bool labels = true);

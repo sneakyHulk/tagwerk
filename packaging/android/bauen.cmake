@@ -20,25 +20,30 @@ function(lauf)
     endif()
 endfunction()
 
-if(NOT EXISTS "${ZIEL}/build.ninja")
-    lauf("${CMAKE_COMMAND}" -G Ninja -S "${QUELLE}" -B "${ZIEL}"
+# Neu einrichten, wenn es den Build-Ordner noch nicht gibt oder der Projektordner umgezogen ist
+set(vorher "")
+if(EXISTS "${ZIEL}/build.ninja" AND EXISTS "${ZIEL}/CMakeCache.txt")
+    file(STRINGS "${ZIEL}/CMakeCache.txt" vorher REGEX "^CMAKE_HOME_DIRECTORY:INTERNAL=")
+endif()
+if(NOT vorher STREQUAL "CMAKE_HOME_DIRECTORY:INTERNAL=${QUELLE}")
+    lauf("${CMAKE_COMMAND}" --fresh -G Ninja -S "${QUELLE}" -B "${ZIEL}"
         "-DCMAKE_MAKE_PROGRAM=${NINJA}" -DCMAKE_BUILD_TYPE=Debug
         "-DCMAKE_TOOLCHAIN_FILE=${VCPKG}" "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${ndk}/build/cmake/android.toolchain.cmake"
         -DVCPKG_TARGET_TRIPLET=arm64-android -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_static)
 endif()
-lauf("${CMAKE_COMMAND}" --build "${ZIEL}" --target fett)
+lauf("${CMAKE_COMMAND}" --build "${ZIEL}" --target tagwerk)
 
 # Packen: Die Bibliothek ohne Debug-Infos kommt in die APK, die mit bleibt für den Debugger hier liegen.
-set(apk "${ZIEL}/fett.apk")
+set(apk "${ZIEL}/tagwerk.apk")
 set(manifest "${CMAKE_CURRENT_LIST_DIR}/AndroidManifest.xml")
-if(EXISTS "${apk}" AND NOT "${ZIEL}/libfett.so" IS_NEWER_THAN "${apk}" AND NOT "${manifest}" IS_NEWER_THAN "${apk}")
+if(EXISTS "${apk}" AND NOT "${ZIEL}/libtagwerk.so" IS_NEWER_THAN "${apk}" AND NOT "${manifest}" IS_NEWER_THAN "${apk}")
     return()
 endif()
 set(pack "${ZIEL}/apk")
 file(REMOVE_RECURSE "${pack}")
 file(MAKE_DIRECTORY "${pack}/lib/arm64-v8a")
 file(GLOB strip "${ndk}/toolchains/llvm/prebuilt/*/bin/llvm-strip")
-lauf("${strip}" -o "${pack}/lib/arm64-v8a/libfett.so" "${ZIEL}/libfett.so")
+lauf("${strip}" -o "${pack}/lib/arm64-v8a/libtagwerk.so" "${ZIEL}/libtagwerk.so")
 lauf("${tools}/aapt2" link --debug-mode -o "${pack}/roh.apk" --manifest "${manifest}"
     -I "${ANDROID_SDK}/platforms/android-${ANDROID_API}/android.jar")
 execute_process(COMMAND /usr/bin/zip -q -0 -r roh.apk lib WORKING_DIRECTORY "${pack}" COMMAND_ERROR_IS_FATAL ANY)
