@@ -2,12 +2,17 @@
   "name": "tagwerk",
   "version": "0.1.0",
   "dependencies": [
+    { "name": "hello-imgui", "features": [ "glfw-binding", "opengl3-binding" ], "platform": "!android" },
     {
       "name": "imgui",
       "features": [ { "name": "glfw-binding", "platform": "!android" }, "opengl3-binding" ]
     },
     { "name": "glfw3", "platform": "!android" },
     { "name": "curl", "default-features": false, "features": [ "openssl" ], "platform": "android" },
-    "nlohmann-json"
+    { "name": "ffmpeg", "default-features": false, "features": [ "avcodec", "avformat" ] },
+    "gtsam",
+    "nlohmann-json",
+    "nu-book-zxing-cpp",
+    "reactiveplusplus"
   ]
 }
