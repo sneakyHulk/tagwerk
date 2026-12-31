@@ -3,7 +3,7 @@
 #include "scanner/camera_page.h"
 
 namespace tagwerk::scanner {
-	// Liest Barcodes. Tagwerk und Scan-Test zeigen dieselbe Seite.
+	// Liest Barcodes
 	class BarcodePage : public CameraPage<BarcodeReader, BarcodeProgress, BarcodeImageViewer> {
 	   public:
 		using CameraPage::CameraPage;

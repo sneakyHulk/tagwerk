@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -86,19 +85,10 @@ namespace tagwerk {
 		// timestamp: wann es aufgenommen wurde, Unix-Zeit in Mikrosekunden
 		BarcodeProgress add(const CameraImage& image, std::uint64_t timestamp);
 		void reset();
-		void finish() {  // es kommt kein Bild mehr
-			finished = true;
-			finished.notify_all();
-		}
-
-		// Aus jedem Thread
-		void end() { ended = true; }                 // ab jetzt nichts mehr lesen, add() kehrt dann gleich zurück
-		void wait() const { finished.wait(false); }  // bis finish()
 
 	   private:
 		std::string read(const CameraImage& image, std::uint64_t timestamp);
 
-		std::atomic<bool> ended = false, finished = false;
 		struct Memory;
 		std::unique_ptr<Memory> memory;
 	};

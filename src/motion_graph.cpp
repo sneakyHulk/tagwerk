@@ -1,12 +1,10 @@
 #include "motion_graph.h"
 
 #include <gtsam/base/Matrix.h>
-#include <gtsam/inference/Symbol.h>
 #include <gtsam/linear/NoiseModel.h>
-#include <gtsam/nonlinear/GaussNewtonOptimizer.h>
+#include <gtsam/nonlinear/ISAM2.h>
 #include <gtsam/nonlinear/NonlinearFactor.h>
 #include <gtsam/nonlinear/NonlinearFactorGraph.h>
-#include <gtsam/nonlinear/PriorFactor.h>
 #include <gtsam/nonlinear/Values.h>
 
 #include <algorithm>
@@ -20,14 +18,11 @@ namespace tagwerk {
 		gtsam::Vector4 numbers(const BarcodePlace& p) { return {p.x(), p.y(), (p.x2 - p.x1) / 2, (p.y2 - p.y1) / 2}; }
 		BarcodePlace place(const gtsam::Vector4& n) { return {float(n[0] - n[2]), float(n[1] - n[3]), float(n[0] + n[2]), float(n[1] + n[3])}; }
 
-		gtsam::Key placeKey(std::size_t i) { return gtsam::Symbol('p', i); }
-		gtsam::Key speedKey(std::size_t i) { return gtsam::Symbol('v', i); }
-
 		// Faktor "Bewegung": Zwischen zwei Bildern bleibt die Geschwindigkeit etwa gleich
 		class Motion : public gtsam::NoiseModelFactorN<gtsam::Vector4, gtsam::Vector4, gtsam::Vector4, gtsam::Vector4> {
 		   public:
-			Motion(std::size_t i, double time, double length)
-			    : gtsam::NoiseModelFactorN<gtsam::Vector4, gtsam::Vector4, gtsam::Vector4, gtsam::Vector4>(noise(time, length), placeKey(i), speedKey(i), placeKey(i + 1), speedKey(i + 1)), passed_time(time) {}
+			Motion(gtsam::Key place1, gtsam::Key speed1, gtsam::Key place2, gtsam::Key speed2, double time, double length)
+			    : gtsam::NoiseModelFactorN<gtsam::Vector4, gtsam::Vector4, gtsam::Vector4, gtsam::Vector4>(noise(time, length), place1, speed1, place2, speed2), passed_time(time) {}
 
 			gtsam::Vector evaluateError(const gtsam::Vector4& place1, const gtsam::Vector4& speed1, const gtsam::Vector4& place2, const gtsam::Vector4& speed2, gtsam::OptionalMatrixType byPlace1, gtsam::OptionalMatrixType bySpeed1,
 			    gtsam::OptionalMatrixType byPlace2, gtsam::OptionalMatrixType bySpeed2) const override {
@@ -59,73 +54,96 @@ namespace tagwerk {
 	bool MotionGraph::near(const BarcodePlace& expected, const BarcodePlace& seen, double passed) { return expected.step(seen) <= rules::motion::kJump + rules::motion::kJumpPerSecond * passed; }
 
 	bool MotionGraph::add(const BarcodePlace& seen, bool exact, std::uint64_t timestamp) {
-		const Node node{seen, double(seen.length()) * (exact ? rules::motion::kExact : rules::motion::kRough), timestamp};
-		const double passed = nodes.empty() ? 0 : secondsBetween(nodes.back().timestamp, timestamp);
-		if (passed > rules::motion::kPause) {
-			nodes.clear();
-			possible_jump.reset();
+		const Measurement measurement{seen, double(seen.length()) * (exact ? rules::motion::kExact : rules::motion::kRough), timestamp};
+		const double passed = i ? secondsBetween(last_seen.back().timestamp, timestamp) : 0;
+		if (!i || passed > rules::motion::kPause) {
+			process_once(measurement);
+			return true;
 		}
-		if (!nodes.empty() && !near(moved(timestamp), seen, passed)) {
+		if (!near(moved(timestamp), seen, passed)) {
 			if (!possible_jump || !near(possible_jump->seen, seen, passed)) {
-				possible_jump = node;  // ein Lesefehler oder ein anderes Produkt, das zeigt das nächste Bild
+				possible_jump = measurement;  // ein Lesefehler oder ein anderes Produkt, das zeigt das nächste Bild
 				return false;
 			}
-			nodes = {*possible_jump};  // bestätigt, ab dort neu
+			process_once(Measurement(*possible_jump));  // bestätigt, ab dort neu
 		}
 		possible_jump.reset();
-		append(node);
-		solve();
-		if (stranger_count >= rules::motion::kStrangers)  // nicht die Messungen sind falsch, sondern die Bewegung
-		{
-			nodes.erase(nodes.begin(), nodes.end() - rules::motion::kStrangers);
-			solve();
+		process(measurement);
+		if (strangers() >= rules::motion::kStrangers) {  // nicht die Messungen sind falsch, sondern die Bewegung
+			const auto again = last_seen;
+			process_once(again.front());
+			for (std::size_t k = 1; k < again.size(); ++k) process(again[k]);
 		}
 		return true;
 	}
 
-	void MotionGraph::append(Node node) {
-		if (!nodes.empty())  // von hinten gelesen ist es derselbe Code
-		{
-			const BarcodePlace &old = nodes.back().seen, p = node.seen;
-			if ((p.x2 - p.x1) * (old.x2 - old.x1) + (p.y2 - p.y1) * (old.y2 - old.y1) < 0) node.seen = {p.x2, p.y2, p.x1, p.y1};
-		}
-		nodes.push_back(node);
-		if (nodes.size() > rules::motion::kPictures) nodes.pop_front();
+	void MotionGraph::reset() {
+		// Bei jedem Bild alles neu linearisieren, damit Ausreißer sofort weniger zählen
+		// QR statt Cholesky: Bei zwei Bildern mit fast gleicher Zeit reicht dessen Genauigkeit nicht
+		smoother = gtsam::IncrementalFixedLagSmoother(rules::motion::kSeconds, gtsam::ISAM2Params(gtsam::ISAM2GaussNewtonParams(), 0., 1, true, false, gtsam::ISAM2Params::QR));
+		i = 0;
+		last_seen.clear();
+		possible_jump.reset();
 	}
 
-	void MotionGraph::solve() {
-		const double length = std::max(1.f, nodes.back().seen.length());
-		const double hand = rules::motion::kSpeed * length, size = rules::motion::kSpeedSize * length;
-		const auto usual = gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector4(hand, hand, size, size));
-		const auto outlier = gtsam::noiseModel::mEstimator::Cauchy::Create(rules::motion::kOutlier);
+	void MotionGraph::process_once(const Measurement& measurement) {
+		reset();
+		t0 = measurement.timestamp;
+		gtsam::NonlinearFactorGraph graph;
+		gtsam::Values initial;
+		initial.insert<gtsam::Vector4>(X(0), numbers(measurement.seen));
+		initial.insert<gtsam::Vector4>(V(0), gtsam::Vector4::Zero());
+		add_measurement_factors(graph, measurement);
+		update(graph, initial, measurement);
+	}
+
+	void MotionGraph::process(Measurement measurement) {
+		// Von hinten gelesen ist es derselbe Code
+		const BarcodePlace &old = last_seen.back().seen, p = measurement.seen;
+		if ((p.x2 - p.x1) * (old.x2 - old.x1) + (p.y2 - p.y1) * (old.y2 - old.y1) < 0) measurement.seen = {p.x2, p.y2, p.x1, p.y1};
 
 		gtsam::NonlinearFactorGraph graph;
-		gtsam::Values start;
-		for (std::size_t i = 0; i < nodes.size(); ++i) {
-			const gtsam::Vector4 seen = numbers(nodes[i].seen), still = gtsam::Vector4::Zero();
-			// "gemessen": Was zu den anderen Bildern nicht passt, zählt weniger
-			graph.addPrior<gtsam::Vector4>(placeKey(i), seen, gtsam::noiseModel::Robust::Create(outlier, gtsam::noiseModel::Isotropic::Sigma(4, nodes[i].sigma)));
-			// "Tempo"
-			graph.addPrior<gtsam::Vector4>(speedKey(i), still, usual);
-			if (i + 1 < nodes.size()) graph.emplace_shared<Motion>(i, std::max(1e-3, secondsBetween(nodes[i].timestamp, nodes[i + 1].timestamp)), length);
-			start.insert<gtsam::Vector4>(placeKey(i), seen);
-			start.insert<gtsam::Vector4>(speedKey(i), still);
+		gtsam::Values initial;
+		initial.insert<gtsam::Vector4>(X(i), numbers(moved(measurement.timestamp)));
+		initial.insert<gtsam::Vector4>(V(i), numbers(last_speed));
+		graph.emplace_shared<Motion>(X(i - 1), V(i - 1), X(i), V(i), std::max(1e-3, secondsBetween(last_seen.back().timestamp, measurement.timestamp)), std::max(1.f, measurement.seen.length()));
+		add_measurement_factors(graph, measurement);
+		update(graph, initial, measurement);
+	}
+
+	void MotionGraph::add_measurement_factors(gtsam::NonlinearFactorGraph& graph, const Measurement& measurement) const {
+		const double length = std::max(1.f, measurement.seen.length()), hand = rules::motion::kSpeed * length, size = rules::motion::kSpeedSize * length;
+		// "gemessen": Was zu den anderen Bildern nicht passt, zählt weniger
+		graph.addPrior<gtsam::Vector4>(X(i), numbers(measurement.seen), gtsam::noiseModel::Robust::Create(gtsam::noiseModel::mEstimator::Cauchy::Create(rules::motion::kOutlier), gtsam::noiseModel::Isotropic::Sigma(4, measurement.sigma)));
+		// "Tempo"
+		graph.addPrior<gtsam::Vector4>(V(i), gtsam::Vector4::Zero(), gtsam::noiseModel::Diagonal::Sigmas(gtsam::Vector4(hand, hand, size, size)));
+	}
+
+	void MotionGraph::update(const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& initial, const Measurement& measurement) {
+		const double t = secondsBetween(t0, measurement.timestamp);
+		smoother.update(graph, initial, {{X(i), t}, {V(i), t}});
+		for (int round = 1; round < rules::motion::kRounds; ++round) smoother.update();
+		last_place = place(smoother.calculateEstimate<gtsam::Vector4>(X(i)));
+		last_speed = place(smoother.calculateEstimate<gtsam::Vector4>(V(i)));
+		++i;
+		last_seen.push_back(measurement);
+		if (last_seen.size() > std::size_t(rules::motion::kStrangers)) last_seen.pop_front();
+	}
+
+	int MotionGraph::strangers() const {
+		int count = 0;
+		for (std::size_t back = 1; back <= last_seen.size(); ++back, ++count) {
+			const Measurement& m = last_seen[last_seen.size() - back];
+			if (!smoother.timestamps().contains(X(i - back))) break;  // schon herausgefallen
+			if ((smoother.calculateEstimate<gtsam::Vector4>(X(i - back)) - numbers(m.seen)).norm() <= rules::motion::kOutlier * m.sigma) break;
 		}
-		gtsam::GaussNewtonParams params;
-		params.setMaxIterations(rules::motion::kRounds);
-		const gtsam::Values best = gtsam::GaussNewtonOptimizer(graph, start, params).optimize();
-		const std::size_t last = nodes.size() - 1;
-		last_place = place(best.at<gtsam::Vector4>(placeKey(last)));
-		last_speed = place(best.at<gtsam::Vector4>(speedKey(last)));
-		stranger_count = 0;
-		for (std::size_t i = nodes.size(); i-- > 0; ++stranger_count)
-			if ((best.at<gtsam::Vector4>(placeKey(i)) - numbers(nodes[i].seen)).norm() <= rules::motion::kOutlier * nodes[i].sigma) break;
+		return count;
 	}
 
 	BarcodePlace MotionGraph::moved(std::uint64_t timestamp) const {
-		BarcodePlace out = last_speed * float(secondsBetween(nodes.back().timestamp, timestamp));
+		BarcodePlace out = last_speed * float(secondsBetween(last_seen.back().timestamp, timestamp));
 		return out += last_place;
 	}
 
-	BarcodePlace MotionGraph::at(std::uint64_t timestamp) const { return possible_jump ? possible_jump->seen : nodes.empty() ? BarcodePlace{} : moved(timestamp); }
+	BarcodePlace MotionGraph::at(std::uint64_t timestamp) const { return possible_jump ? possible_jump->seen : i ? moved(timestamp) : BarcodePlace{}; }
 }  // namespace tagwerk

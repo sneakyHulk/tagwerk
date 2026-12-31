@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <optional>
@@ -56,14 +55,6 @@ namespace tagwerk {
 		// Nimmt das nächste Bild dazu und liefert, was er danach weiß. Bilder, die während des Lesens kamen, überspringt er.
 		// timestamp: wann es aufgenommen wurde, Unix-Zeit in Mikrosekunden
 		NutritionProgress add(const CameraImage& image, std::uint64_t timestamp);
-		void finish() {  // es kommt kein Bild mehr
-			finished = true;
-			finished.notify_all();
-		}
-
-		// Aus jedem Thread
-		void end() { ended = true; }                 // ab jetzt nichts mehr lesen, add() kehrt dann gleich zurück
-		void wait() const { finished.wait(false); }  // bis finish()
 
 	   private:
 		struct Reading {
@@ -73,7 +64,6 @@ namespace tagwerk {
 		// Welche Werte für eine Zeile in Frage kommen und wie viele Bilder dazu passen, die besten zuerst
 		std::vector<std::pair<double, int>> candidates(Nutrient n) const;
 
-		std::atomic<bool> ended = false, finished = false;
 		std::deque<Reading> readings;  // die letzten Sekunden
 		std::uint64_t next_read = 0;   // Bilder davor überspringen
 		NutritionProgress progress;

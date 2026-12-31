@@ -183,7 +183,7 @@ namespace tagwerk {
 		bool beginCard(const char* id) { return ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY); }
 	}  // namespace
 
-	Ui::Ui(Store& store, Fonts fonts, std::string message) : m_http(createHttp()), m_camera(std::make_unique<scanner::BarcodePage>()), m_store(store), m_fonts(fonts), m_message(std::move(message)), m_today(todayLocal()), m_date(m_today) {
+	Ui::Ui(Store& store, Fonts fonts, std::string message) : m_http(createHttp()), m_camera(std::make_unique<scanner::MainPage>()), m_store(store), m_fonts(fonts), m_message(std::move(message)), m_today(todayLocal()), m_date(m_today) {
 		loadMeasurements();
 		m_targetKcal = store.settings.targetKcal;
 		m_targetProtein = store.settings.targetProtein;
@@ -370,7 +370,7 @@ namespace tagwerk {
 		}
 		m_smallBefore = small;
 		ImGui::End();
-		if (!m_cameraDrawn && m_camera->scanner.camera.state() != Camera::State::Off) m_camera->stop();  // andere Seite offen: Kamera sofort aus
+		if (!m_cameraDrawn) m_camera->stop();  // andere Seite offen: Kamera sofort aus
 	}
 
 	void Ui::header() {
@@ -866,6 +866,7 @@ namespace tagwerk {
 
 	void Ui::resetScan() {
 		m_status = "Halte die Kamera auf den Barcode, etwa eine Handbreit entfernt.";
+		if (canReadText()) m_status += " Die Nährwerttabelle liest der Tab daneben.";
 		m_barcode.clear();
 		m_scanArticle.clear();
 		m_scanPlu.clear();
@@ -876,7 +877,10 @@ namespace tagwerk {
 		m_barcodeShot.clear();
 		m_foodLog = {};
 		m_codeImage.reset();
-		std::atomic_store(&m_camera->last_code, {});
+		std::atomic_store(&m_camera->barcode.last_code, {});
+		std::atomic_store(&m_camera->nutrition.last_nutrition, {});
+		m_scanSaved = false;
+		m_scanRead.reset();
 		m_lookupTries = 0;
 		m_lookupAgain = 0;
 		m_scanName[0] = 0;
@@ -891,6 +895,10 @@ namespace tagwerk {
 		setText(m_scanName, food.name);
 		m_scanKcal = food.kcal100;
 		m_scanProtein = food.protein100;
+		if (m_scanRead) {
+			m_scanKcal = m_scanRead->kcal;
+			m_scanProtein = m_scanRead->protein;
+		}
 		m_scanGrams = m_scanPiece = std::max(1.0, food.portion);
 		m_scanUnit = food.portionName;
 		m_scanArticle = food.article;
@@ -903,13 +911,30 @@ namespace tagwerk {
 	}
 
 	std::vector<std::uint8_t> Ui::cameraShot() {
-		const auto& image = m_codeImage ? m_codeImage : std::atomic_load(&m_camera->viewer.current_image);
+		const auto image = m_codeImage ? m_codeImage : cameraImage();
 		return image ? encodeFrame(scanner::colorOf(*image)) : std::vector<std::uint8_t>();
 	}
 
+	std::shared_ptr<const CameraImage> Ui::cameraImage() const {
+		const auto image = std::atomic_load(&m_camera->barcode.viewer.current_image);
+		return image ? image : std::atomic_load(&m_camera->nutrition.viewer.current_image);
+	}
+
+	void Ui::onNutrition(const Nutrition& read) {
+		if (m_scanSaved || (m_scanRead && m_scanRead->kcal == read.kcal && m_scanRead->protein == read.protein)) return;  // sonst könnte man die Zahlen nicht von Hand ändern
+		m_scanRead = read;
+		m_scanKcal = read.kcal;
+		m_scanProtein = read.protein;
+		if (!m_codeImage) m_codeImage = cameraImage();
+		m_status = "Von der Packung gelesen: " + number(read.kcal) + " kcal und " + number(read.protein, 1) + " g Eiweiß je 100 g. Bitte kurz vergleichen.";
+		if (!m_scanName[0]) m_status += " Es fehlt noch der Name, von Hand oder über den Barcode.";
+		logLine("Nährwerte gelesen: " + number(read.kcal) + " kcal, " + number(read.protein, 1) + " g Eiweiß");
+	}
+
 	void Ui::onBarcode(const std::string& code) {
-		const auto image = std::atomic_load(&m_camera->viewer.current_image);
+		const auto image = std::atomic_load(&m_camera->barcode.viewer.current_image);
 		if (!image || m_scanDone || code == m_barcode || m_lookup.busy()) return;
+		if (!m_barcode.empty()) m_scanRead.reset();  // eine andere Packung
 		m_barcode = code;
 		m_codeImage = image;
 		const auto picture = scanner::colorOf(*image);
@@ -948,7 +973,8 @@ namespace tagwerk {
 		const std::string name = r.product ? r.product->name : "";
 		std::string& result = m_foodLog.record.result;
 		if (r.product && r.product->per100) {
-			useFood(withUnit({name, r.product->per100->kcal, r.product->per100->protein, r.product->portion, "Portion"}), "Gefunden bei Open Food Facts. Bitte kurz mit der Packung vergleichen.");
+			useFood(withUnit({name, r.product->per100->kcal, r.product->per100->protein, r.product->portion, "Portion"}),
+			    m_scanRead ? "Name von Open Food Facts, Nährwerte von der Packung." : "Gefunden bei Open Food Facts. Bitte kurz mit der Packung vergleichen.");
 			result = "gefunden: " + name;
 		} else {
 			if (!name.empty() && !m_scanName[0]) setText(m_scanName, name);
@@ -962,7 +988,10 @@ namespace tagwerk {
 				m_status = "Den Barcode " + m_barcode + " kennt Open Food Facts nicht.";
 				result = "nicht gefunden";
 			}
-			m_status += " Bitte trage die Werte von der Packung ein.";
+			if (m_scanRead)
+				m_status += " Die Nährwerte habe ich schon von der Packung.";
+			else
+				m_status += canReadText() ? " Lies sie im Tab „Nährwerte“ von der Packung oder trage sie ein." : " Bitte trage die Werte von der Packung ein.";
 		}
 		logLine("Barcode " + m_barcode + ": " + result);
 		saveScan(m_foodLog);
@@ -979,7 +1008,8 @@ namespace tagwerk {
 		ImGui::SameLine();
 		heading(m_foodOnly ? "Lebensmittel mit der Kamera anlegen" : "Mit der Kamera eintragen", 22);
 
-		if (const auto code = std::atomic_load(&m_camera->last_code)) onBarcode(*code);
+		if (const auto code = std::atomic_load(&m_camera->barcode.last_code)) onBarcode(*code);
+		if (const auto read = std::atomic_load(&m_camera->nutrition.last_nutrition)) onNutrition(*read);
 		if (auto r = m_lookup.take(); r && r->barcode == m_barcode && !m_scanDone) onLookup(*r);
 		if (m_lookupAgain > 0 && ImGui::GetTime() >= m_lookupAgain) {
 			m_lookupAgain = 0;
@@ -991,7 +1021,7 @@ namespace tagwerk {
 		hint(
 		    "Bilder bleiben auf diesem Gerät. Beim Barcode wird das Kamerabild in deinem Datenordner gesichert. An Open Food "
 		    "Facts geht nur die Nummer.");
-		if (ImGui::BeginChild("bild", {0, ImGui::GetContentRegionAvail().x * .8f + 2 * ImGui::GetFrameHeightWithSpacing()}))  // nicht höher, damit die Werte darunter sichtbar bleiben
+		if (ImGui::BeginChild("bild", {0, ImGui::GetContentRegionAvail().x * .8f + 3 * ImGui::GetFrameHeightWithSpacing()}))  // nicht höher, damit die Werte darunter sichtbar bleiben
 			m_camera->render();
 		ImGui::EndChild();
 
@@ -1001,7 +1031,7 @@ namespace tagwerk {
 		drawPicture(m_scanPicture.bytes.empty() ? savedPicture(m_scanImage) : m_scanPicture, m_scanName, ImGui::GetCursorScreenPos(), 72);
 		ImGui::Dummy({72, 72});
 		ImGui::SameLine();
-		const auto& image = std::atomic_load(&m_camera->viewer.current_image);
+		const auto image = cameraImage();
 		ImGui::BeginDisabled(!image);
 		if (flow::Button("Foto als Bild nehmen")) setPicture(m_scanPicture, encodeSquare(scanner::colorOf(*image)));
 		ImGui::EndDisabled();
@@ -1058,7 +1088,7 @@ namespace tagwerk {
 			saveScan(m_foodLog);
 			logLine("Lebensmittel gespeichert: " + food.name);
 			resetScan();
-			m_scanDone = true;  // sonst würde dieselbe Packung sofort wieder erkannt
+			m_scanDone = m_scanSaved = true;  // sonst würde dieselbe Packung sofort wieder erkannt
 			m_status = food.name + (eat ? " ist eingetragen." : " ist gemerkt.") + " Für das nächste Lebensmittel auf „Neu scannen“ klicken.";
 			if (m_foodOnly) {
 				m_foodStatus = food.name + " ist gespeichert.";
@@ -1229,7 +1259,7 @@ namespace tagwerk {
 	void Ui::addForm() {
 		if (beginCard("eintragen")) {
 			heading("Was hast du gegessen?");
-			if (m_camera->scanner.camera.available() && primary("Mit der Kamera eintragen")) openCamera(false);
+			if (m_camera->barcode.scanner.camera.available() && primary("Mit der Kamera eintragen")) openCamera(false);
 			if (flow::Button("Eine Mahlzeit")) show(Page::Mahlzeiten);
 			ImGui::SameLine();
 			if (flow::Button("Mensa Garching")) m_mensaOpen = true;
@@ -1376,11 +1406,11 @@ namespace tagwerk {
 		ImGui::SameLine();
 		heading("Foto vom Lebensmittel", 22);
 		hint("Gespeichert wird nur der helle Ausschnitt in der Mitte, und nur in deinen Daten.");
-		if (const auto& image = std::atomic_load(&m_camera->viewer.current_image); image && primary("Foto machen")) {
+		if (const auto image = cameraImage(); image && primary("Foto machen")) {
 			setPicture(m_newPicture, encodeSquare(scanner::colorOf(*image)));
 			return close();
 		}
-		m_camera->render();
+		m_camera->barcode.render();
 		const ImVec2 p = ImGui::GetItemRectMin(), end = ImGui::GetItemRectMax();
 		const float w = end.x - p.x, edge = (w - std::min(w, end.y - p.y)) / 2;
 		ImDrawList* list = ImGui::GetWindowDrawList();
@@ -2279,7 +2309,7 @@ namespace tagwerk {
 		ImGui::TableNextColumn();
 		if (beginCard("anlegen")) {
 			heading(m_editing.empty() ? "Neues Lebensmittel" : "Lebensmittel ändern");
-			if (m_editing.empty() && m_camera->scanner.camera.available() && flow::Button("Mit der Kamera ausfüllen")) openCamera(false, true);
+			if (m_editing.empty() && m_camera->barcode.scanner.camera.available() && flow::Button("Mit der Kamera ausfüllen")) openCamera(false, true);
 			const ImVec2 corner = ImGui::GetCursorScreenPos();
 			constexpr float size = 100;
 			drawPicture(m_newPicture.bytes.empty() ? savedPicture(m_newImage) : m_newPicture, m_newName, corner, size);
@@ -2296,7 +2326,7 @@ namespace tagwerk {
 				m_formLookup.start(m_http, m_newBarcode);
 			}
 			ImGui::EndDisabled();
-			if (m_camera->scanner.camera.available()) {
+			if (m_camera->barcode.scanner.camera.available()) {
 				if (flow::Button("Eigenes Foto")) openCamera(true);
 				ImGui::SameLine();
 			}

@@ -307,7 +307,7 @@ namespace tagwerk {
 
 	NutritionProgress NutritionReader::add(const CameraImage& image, std::uint64_t timestamp) {
 		progress.nutrition.reset();
-		if (ended || timestamp < next_read) return progress;
+		if (timestamp < next_read) return progress;
 		const auto begin = std::chrono::steady_clock::now();
 		readings.push_back({timestamp, readTable(readText(image))});
 		while (double(timestamp - readings.front().timestamp) / 1e6 > rules::table::kRemember) readings.pop_front();
@@ -351,8 +351,9 @@ namespace tagwerk {
 								}
 			}
 		progress.sumFits = !fitting.empty();
+		const auto now = std::ranges::count_if(progress.rows, [](const NutritionRow& r) { return r.found && r.value && (r.found->value == *r.value || (r.found->comma_lost && r.found->value / 10 == *r.value)); });
 		// Geht es auf mehrere Arten auf, weiß er es noch nicht
-		if (progress.sumFits && std::ranges::all_of(fitting, [&](const Nutrition& n) { return n.kcal == fitting[0].kcal && n.protein == fitting[0].protein; })) progress.nutrition = fitting[0];
+		if (now >= rules::table::kRowsNow && progress.sumFits && std::ranges::all_of(fitting, [&](const Nutrition& n) { return n.kcal == fitting[0].kcal && n.protein == fitting[0].protein; })) progress.nutrition = fitting[0];
 
 		progress.width = image.width;
 		progress.height = image.height;

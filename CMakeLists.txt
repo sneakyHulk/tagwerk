@@ -133,7 +133,7 @@ endif()
 enable_testing()
 add_executable(tagwerk_test src/test.cpp)
 target_include_directories(tagwerk_test PRIVATE ${CMAKE_SOURCE_DIR})
-target_link_libraries(tagwerk_test PRIVATE tagwerk_kern nlohmann_json::nlohmann_json)
+target_link_libraries(tagwerk_test PRIVATE tagwerk_kern nlohmann_json::nlohmann_json gtsam)
 add_test(NAME kern COMMAND tagwerk_test)
 # Liest alle Aufnahmen aus data/scantest noch einmal. Fehler: eine falsche Nummer
 add_executable(tagwerk_test_serien src/test_serien.cpp)

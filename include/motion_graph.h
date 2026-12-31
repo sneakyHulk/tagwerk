@@ -1,13 +1,17 @@
 #pragma once
 
+#include <gtsam/inference/Symbol.h>
+#include <gtsam/nonlinear/IncrementalFixedLagSmoother.h>
+
 #include <deque>
 #include <optional>
 
 #include "barcode.h"
 
 namespace tagwerk {
-	// Schätzt aus den letzten Bildern gemeinsam, wo der Code ist und wie er sich bewegt: ein Faktorgraph,
-	// gelöst mit GTSAM.
+	// Schätzt aus den letzten Bildern gemeinsam, wo der Code ist und wie er sich bewegt: ein Faktorgraph mit GTSAM, aufgebaut wie
+	// die iSAM2FixedLag-Klassen in permatracks. Er läuft weiter: Jedes Bild kommt nur dazu, und was älter als das Zeitfenster ist,
+	// fällt heraus. Sein Wissen bleibt dabei erhalten.
 	//
 	//   gemessen    gemessen    gemessen
 	//      │           │           │
@@ -33,19 +37,29 @@ namespace tagwerk {
 		BarcodePlace at(std::uint64_t timestamp) const;  // wo als Nächstes zu suchen ist
 
 	   private:
-		struct Node {
+		struct Measurement {
 			BarcodePlace seen;
-			double sigma;  // Bildpunkte, um die die Messung danebenliegen darf
+			double sigma;  // Bildpunkte, um die sie danebenliegen darf
 			std::uint64_t timestamp;
 		};
-		static bool near(const BarcodePlace& expected, const BarcodePlace& seen, double passed);
-		BarcodePlace moved(std::uint64_t timestamp) const;  // letzter Knoten, mit seiner Geschwindigkeit weiterbewegt
-		void append(Node node);
-		void solve();
+		static gtsam::Key X(std::size_t i) { return gtsam::Symbol('x', i); }  // Lage in Bild i
+		static gtsam::Key V(std::size_t i) { return gtsam::Symbol('v', i); }  // Geschwindigkeit
 
-		std::deque<Node> nodes;
-		std::optional<Node> possible_jump;    // ganz woanders gesehen, noch nicht bestätigt
-		int stranger_count = 0;               // so viele der letzten Messungen passen nicht zur Bewegung
-		BarcodePlace last_place, last_speed;  // letzter Knoten, Geschwindigkeit in Bildpunkten je Sekunde
+		static bool near(const BarcodePlace& expected, const BarcodePlace& seen, double passed);
+		BarcodePlace moved(std::uint64_t timestamp) const;  // vom letzten Bild mit seiner Geschwindigkeit weiterbewegt
+
+		void reset();
+		void process_once(const Measurement& measurement);  // fängt neu an
+		void process(Measurement measurement);              // das nächste Bild, nur nach process_once
+		void add_measurement_factors(gtsam::NonlinearFactorGraph& graph, const Measurement& measurement) const;
+		void update(const gtsam::NonlinearFactorGraph& graph, const gtsam::Values& initial, const Measurement& measurement);
+		int strangers() const;  // so viele der letzten Messungen passen nicht zur Bewegung
+
+		gtsam::IncrementalFixedLagSmoother smoother;
+		std::uint64_t t0 = 0;
+		std::size_t i = 0;                         // so viele Bilder seit dem Anfang
+		std::deque<Measurement> last_seen;         // die letzten, zum Neuanfangen
+		std::optional<Measurement> possible_jump;  // ganz woanders gesehen, noch nicht bestätigt
+		BarcodePlace last_place, last_speed;       // letztes Bild, Geschwindigkeit in Bildpunkten je Sekunde
 	};
 }  // namespace tagwerk

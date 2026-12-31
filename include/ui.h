@@ -20,7 +20,7 @@
 #include "nutrition.h"
 #include "pictures.h"
 #include "recipes.h"
-#include "scanner/barcode_page.h"
+#include "scanner/main_page.h"
 #include "sound.h"
 #include "sync.h"
 #include "textures.h"
@@ -39,7 +39,7 @@ namespace tagwerk {
 		void showCamera() { m_cameraOpen = true; }
 		void pauseCamera()  // die App ist nicht zu sehen. Danach geht es auf derselben Seite weiter.
 		{
-			if (m_camera->scanner.camera.state() != Camera::State::Off) m_camera->stop();
+			m_camera->stop();
 		}
 		void draw();
 		void show(Page page, int exercise = -1) {
@@ -110,7 +110,9 @@ namespace tagwerk {
 		void pageCamera();
 		void onLookup(ProductLookup::Result& r);
 		void onBarcode(const std::string& code);
-		std::vector<std::uint8_t> cameraShot();  // Foto der Packung als JPEG, am liebsten das mit dem Barcode
+		void onNutrition(const Nutrition& read);
+		std::vector<std::uint8_t> cameraShot();                  // Foto der Packung als JPEG, am liebsten das mit dem Barcode
+		std::shared_ptr<const CameraImage> cameraImage() const;  // vom offenen Tab, leer: Kamera aus
 		void useFood(const Food& food, const std::string& status);
 		void resetScan();
 		void pageTraining();
@@ -176,7 +178,7 @@ namespace tagwerk {
 		void loadMeasurements();
 
 		Http m_http;
-		std::unique_ptr<scanner::BarcodePage> m_camera;
+		std::unique_ptr<scanner::MainPage> m_camera;
 		Store& m_store;
 		Fonts m_fonts;
 		std::string m_message;
@@ -304,7 +306,7 @@ namespace tagwerk {
 		std::string m_loggedMessage;
 		std::vector<std::string> m_logLines;
 		double m_logRead = 0;
-		std::shared_ptr<const CameraImage> m_codeImage;  // hier war der Barcode zu sehen
+		std::shared_ptr<const CameraImage> m_codeImage;  // hier war der Barcode oder die Nährwerttabelle zu sehen
 		std::vector<std::uint8_t> m_foodShot;            // Kamerabild, auf dem die Packung erkannt wurde
 		std::optional<std::vector<ScanRecord>> m_scans;  // für die Anzeige, leer: neu lesen
 		char m_pickFilter[64] = "";
@@ -394,6 +396,8 @@ namespace tagwerk {
 		std::string m_status;
 		std::string m_barcode;
 		bool m_scanDone = false;
+		bool m_scanSaved = false;             // danach erst wieder mit „Neu scannen“
+		std::optional<Nutrition> m_scanRead;  // von der Packung gelesen, gilt vor Open Food Facts
 		char m_scanName[96] = "";
 		double m_scanKcal = 0, m_scanProtein = 0, m_scanGrams = 100;
 	};

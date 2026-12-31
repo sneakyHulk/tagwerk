@@ -843,10 +843,6 @@ namespace tagwerk {
 	void BarcodeReader::reset() { *memory = {}; }
 
 	BarcodeProgress BarcodeReader::add(const CameraImage& image, std::uint64_t timestamp) {
-		if (ended) {
-			memory->progress.code.clear();  // nichts Neues erkannt
-			return memory->progress;
-		}
 		const auto from = std::chrono::steady_clock::now();
 		const std::string code = read(image, timestamp);
 		memory->progress.code = code;

@@ -81,7 +81,7 @@ namespace tagwerk::rules {
 
 	// Der Faktorgraph, der daraus Lage und Bewegung schätzt, siehe motion_graph.h
 	namespace motion {
-		constexpr std::size_t kPictures = 10;  // so viele letzte Bilder
+		constexpr double kSeconds = .5;  // Zeitfenster, ältere Bilder fallen heraus
 		// In Codelängen: So weit darf eine Messung danebenliegen, wenn die Streifen ausgemessen sind, und wenn nicht
 		constexpr double kExact = .004, kRough = .05;
 		// Wie unruhig die Hand ist und wie schnell sie sich üblicherweise bewegt, in Codelängen und je Sekunde.
@@ -210,6 +210,7 @@ namespace tagwerk::rules {
 		constexpr float kStraight = 50;                       // wie stark im Zweifel wenig Verzerrung zählt
 		constexpr double kRemember = 8;                       // Sekunden, so lange zählt ein Bild
 		constexpr int kPictures = 3;                          // so viele Bilder müssen denselben Wert zeigen
+		constexpr int kRowsNow = 2;                           // so viele Zeilen davon muss das neueste Bild zeigen, sonst ist die Packung schon weg
 		constexpr float kAgree = .5f;                         // und so ein großer Teil von allen, die einen zeigen
 		constexpr float kWrongLetters = .34f;                 // Teil eines Worts, der falsch gelesen sein darf
 		constexpr double kEnergyPart = .02, kEnergyMore = 2;  // so weit dürfen kJ und kcal auseinander liegen

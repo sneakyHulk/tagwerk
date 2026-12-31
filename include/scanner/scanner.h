@@ -1,5 +1,8 @@
 #pragma once
 
+#include <atomic>
+#include <future>
+
 #include "scanner/barcode_image_viewer.h"
 #include "scanner/nutrition_image_viewer.h"
 #include "scanner/save.h"
@@ -41,7 +44,8 @@ namespace tagwerk {
 		void buildRecord();  // dazu das Video
 
 		Viewer& viewer;
-		std::shared_ptr<Reader> reader;  // je Kette ein neuer, leer: es läuft keine
+		std::atomic<int> chain_number = 0;   // nur die neueste Kette liest
+		std::future<void> reading_finished;  // Der Leser der neuesten Kette hat sein letztes Bild fertig
 		std::shared_ptr<scanner::Save> video_save = std::make_shared<scanner::Save>();
 	};
 }  // namespace tagwerk

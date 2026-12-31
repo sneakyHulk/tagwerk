@@ -1816,8 +1816,6 @@ int main() {
 			const auto image = numbered(std::uint64_t(i) * (i % 7 ? 33333 : 900000));
 			CHECK(zipped.add(*image, image->timestamp).timestamp == image->timestamp);
 		}
-		zipped.end();
-		CHECK(zipped.add(*numbered(1), 1).frames == zipped.add(*numbered(2), 2).frames);  // liest nicht mehr, liefert aber weiter
 
 		// Ein erkannter Code steht nur in den Details zu dem Bild, in dem er erkannt wurde
 		CHECK(all[4]->code.empty());
@@ -1890,8 +1888,6 @@ int main() {
 		gum.add(image, time += 500000), gum.add(image, time += 500000);
 		const auto chewed = gum.add(image, time += 500000);
 		CHECK(chewed.nutrition && chewed.nutrition->kcal == 155 && chewed.nutrition->protein == 0);
-		wrong.end();
-		CHECK(wrong.add(image, time += 500000).frames == 6);
 	}
 
 	std::filesystem::remove_all(dir);

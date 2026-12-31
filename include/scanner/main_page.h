@@ -4,13 +4,13 @@
 #include "scanner/nutrition_page.h"
 
 namespace tagwerk::scanner {
-	// Alles, was in Scan-Test zu sehen ist: ein Tab je Seite
+	// Ein Tab je Seite. Tagwerk und Scan-Test zeigen dieselbe
 	class MainPage {
 	   public:
-		explicit MainPage(const std::filesystem::path& folder) : barcode(folder), nutrition(folder / "naehrwerte") {}  // für die Aufnahmen
+		explicit MainPage(const std::filesystem::path& folder = {}) : barcode(folder), nutrition(folder.empty() ? folder : folder / "naehrwerte") {}  // für die Aufnahmen, leer: keine
 
 		void render();
-		void stop();  // Kameras aus
+		void stop();  // Kameras aus, falls eine an ist
 
 		BarcodePage barcode;
 		NutritionPage nutrition;
